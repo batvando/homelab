@@ -16,6 +16,7 @@ flowchart TB
             direction LR
             jf["Jellyfin<br/>(iGPU transcode)"]
             abs["Audiobookshelf"]
+            arr["Radarr · Sonarr<br/>(import + rename)"]
             smb["Samba share"]
             mon["Prometheus · Grafana<br/>· exporters"]
         end
@@ -28,6 +29,7 @@ flowchart TB
     clients -- home LAN --> host
     clients -. away .-> ts -.-> host
     docker --- disk
+    arr -- "inbox → media<br/>(atomic move)" --> jf
     restic --> cloud
 ```
 
@@ -40,6 +42,9 @@ flowchart TB
 | Jellyfin (not Plex) | Fully open source; no paywall on remote streaming |
 | Tailscale, no port forwards | Remote access without exposing any service to the internet |
 | ext4 on a single USB disk first | Simple; mergerfs + SnapRAID when there is more than one disk |
+| Radarr / Sonarr rename and import media | Match against TMDB/TVDB and rename to one convention; no home-grown renamer |
+| One filesystem: `downloads/`, `inbox/`, `media/` | Imports are atomic moves (or hardlinks), never copies or half-written files |
+| Jellyfin mounts the library read-only | Only the importers write to `media/` |
 | restic | Encrypted, deduplicated backups; only irreplaceable data goes to the cloud |
 | Everything as code (Ansible, Compose, OpenTofu) | The server can be rebuilt from a blank disk with one command plus a restore |
 | Secrets with sops + age | The repo is public; secrets are committed only in encrypted form |
@@ -48,3 +53,19 @@ flowchart TB
 
 A dead boot SSD should mean: install Proxmox, run one playbook, restore
 from backup. The disaster-recovery drill in M4 proves it.
+
+## Media library
+
+Jellyfin's canonical naming; the provider ID in brackets makes matching exact.
+
+```
+media/
+├── movies/Title (Year) [tmdbid-N]/Title (Year) [tmdbid-N].mkv
+│                                  Title (Year) [tmdbid-N].bg.srt
+├── tv/Show (Year) [tvdbid-N]/Season 01/Show (Year) - S01E01 - Episode Title.mkv
+└── audiobooks/Author/Book Title/…
+```
+
+Nothing is written into `media/` by hand: new files land in `inbox/` (or
+`downloads/`), and Radarr/Sonarr rename and move them. Infuse connects to
+Jellyfin directly, so Jellyfin's metadata is the single source of truth.

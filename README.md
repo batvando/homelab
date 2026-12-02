@@ -16,7 +16,7 @@ flowchart LR
     clients["iPhone · Apple TV · Mac"] -- LAN / Tailscale --> pve
     subgraph pve["Mini PC — Proxmox VE"]
         ha["Home Assistant OS (VM)"]
-        docker["Docker: Jellyfin · Audiobookshelf · Samba · Grafana"]
+        docker["Docker: Jellyfin · Audiobookshelf · Radarr · Sonarr · Samba · Grafana"]
     end
     pve -- restic --> cloud[("off-site backup")]
 ```
