@@ -1,0 +1,40 @@
+# --- Secrets: never commit. Encrypted secrets live in *.sops.yaml only. ---
+.env
+.env.*
+*.key
+*.pem
+keys.txt
+*.agekey
+.vault_pass*
+*.decrypted.*
+
+# --- Home Assistant backups (contain secrets and personal data) ---
+*.tar
+*.tar.gz
+
+# --- OpenTofu / Terraform state (contains secrets in plain text) ---
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfplan
+
+# --- Ansible ---
+*.retry
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# --- Docs build output (MkDocs) ---
+site/
+
+# --- Editor / OS / tools ---
+.DS_Store
+.idea/
+.vscode/
+*.swp
+.claude/settings.local.json

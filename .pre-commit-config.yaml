@@ -1,0 +1,29 @@
+# Runs on every commit (pre-commit install) and in CI (.github/workflows/lint.yml).
+# Update pinned versions with: pre-commit autoupdate
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: ["--maxkb=500"]
+      - id: check-yaml
+        exclude: '[^/]+\.sops\.ya?ml$'
+      - id: check-merge-conflict
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: ["--markdown-linebreak-ext=md"]
+
+  # Block plain-text secrets: every *.sops.yaml must actually be sops-encrypted.
+  - repo: local
+    hooks:
+      - id: sops-encrypted
+        name: "*.sops.yaml files are encrypted"
+        entry: scripts/check-sops-encrypted.sh
+        language: system
+        files: '[^/]+\.sops\.ya?ml$'

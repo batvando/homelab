@@ -1,0 +1,5 @@
+# sops encryption rules. The age PUBLIC key is safe to commit; the private
+# key lives in ~/.config/sops/age/keys.txt (never in this repo).
+creation_rules:
+  - path_regex: "[^/]+\\.sops\\.ya?ml$"
+    age: age17q89cnkrvzg4vhc5nhaxf7r9652y9xvzm8tzzjnwy9q9054vfdesajxx7q
