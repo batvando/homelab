@@ -5,8 +5,8 @@ Guidance for Claude Code working in this repository. This repo is **public**.
 ## What this is
 Home infrastructure as code: Proxmox VE on a used mini PC, Home Assistant OS
 in a VM, a Docker stack (Jellyfin, Audiobookshelf, Samba, monitoring),
-Tailscale for remote access, restic backups. Phase 2 adds a Yocto image for
-a Raspberry Pi 4. Target design: [docs/architecture.md](docs/architecture.md).
+Tailscale for remote access, restic backups. Target design:
+[docs/architecture.md](docs/architecture.md).
 
 ## Layout
 | Path | Purpose | Milestone | Status |

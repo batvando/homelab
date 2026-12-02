@@ -4,8 +4,7 @@
 
 My home infrastructure, built **as code**: a self-hosted media server and
 private cloud on a used mini PC, with Home Assistant, monitoring and tested
-backups. Later, the same repo grows an embedded Linux (Yocto) image with
-A/B OTA updates for a Raspberry Pi 4.
+backups.
 
 The goal is a server I can rebuild from a blank disk with one command plus
 a restore from backup, with nothing clicked by hand and not written down.
@@ -28,20 +27,19 @@ Details and reasons: [docs/architecture.md](docs/architecture.md).
 
 Proxmox VE · Ansible · Docker Compose · OpenTofu · Home Assistant OS ·
 Jellyfin · Audiobookshelf · Samba · Tailscale · restic · Prometheus ·
-Grafana · sops + age · GitHub Actions. Phase 2: Yocto / BitBake · RAUC.
+Grafana · sops + age · GitHub Actions.
 
 ## Roadmap
 
 | Milestone | What | Status |
 |---|---|---|
-| P0 | Prep: hardware, repo, guardrails | 🟡 in progress |
+| P0 | Prep: hardware, repo, guardrails | ✅ |
 | M1 | Base system: Proxmox + Ansible baseline, SSH, updates, firewall | ⚪ |
 | M2 | Home Assistant migration Raspberry Pi → VM | ⚪ |
 | M3 | Media + file stack (Jellyfin, Audiobookshelf, Samba, Tailscale) | ⚪ |
 | M4 | Backups & disaster recovery (restic, tested restore drill) | ⚪ |
 | M5 | Observability + a Python Prometheus exporter | ⚪ |
 | M6 | Docs site and write-up | ⚪ |
-| Y1–Y4 | Yocto image for the Pi 4, own layer, RAUC A/B OTA, build report tool | ⚪ |
 
 ## Repository layout
 

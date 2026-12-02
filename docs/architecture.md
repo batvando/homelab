@@ -9,7 +9,7 @@ flowchart TB
     clients["Clients<br/>iPhone · Apple TV · MacBook"]
     ts(["Tailscale<br/>(remote access, no open ports)"])
 
-    subgraph host["Mini PC — Proxmox VE (Intel 8th–10th gen, Quick Sync)"]
+    subgraph host["Mini PC — Proxmox VE (Dell OptiPlex 5060 Micro, i5-8500T)"]
         direction TB
         ha["VM: Home Assistant OS<br/>Zigbee USB stick passed through"]
         subgraph docker["Docker host (LXC or VM)"]
@@ -35,7 +35,7 @@ flowchart TB
 
 | Decision | Why |
 |---|---|
-| Used business mini PC (Lenovo Tiny / HP Mini / Dell Micro) | Cheap, low power, Intel Quick Sync for hardware transcoding |
+| Used business mini PC (Dell OptiPlex 5060 Micro, i5-8500T) | Cheap, low power, Intel Quick Sync for hardware transcoding |
 | Proxmox VE as the base | Home Assistant OS needs its own VM; snapshots and backups of guests; keeps experiments away from the smart home |
 | Jellyfin (not Plex) | Fully open source; no paywall on remote streaming |
 | Tailscale, no port forwards | Remote access without exposing any service to the internet |
