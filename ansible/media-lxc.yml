@@ -21,3 +21,4 @@
       ansible.builtin.setup:
   roles:
     - docker_host
+    - tailscale

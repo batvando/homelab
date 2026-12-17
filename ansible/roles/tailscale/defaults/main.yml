@@ -1,0 +1,21 @@
+---
+# tailscale_auth_key comes from the encrypted host vars
+# (host_vars/media/tailscale.sops.yaml). It is only needed for the FIRST join;
+# a one-use, short-expiry key created by hand (see docs/network.md).
+
+tailscale_hostname: media
+
+# Name of the node on the tailnet. Infuse and the other clients use it.
+# Packages from Tailscale's own repository (https://pkgs.tailscale.com).
+tailscale_apt_key_url: "https://pkgs.tailscale.com/stable/debian/{{ ansible_facts['distribution_release'] }}.noarmor.gpg"
+tailscale_apt_key_path: /usr/share/keyrings/tailscale-archive-keyring.gpg
+
+# Primary fingerprint of Tailscale's package signing key. NOTE: Tailscale does
+# not publish this fingerprint anywhere I could find; the value was read from
+# the key served by pkgs.tailscale.com over HTTPS on 2026-12-17. The pin catches
+# a LATER change of the key, it does not prove the key is genuine today.
+tailscale_apt_key_fingerprint: 2596A99EAAB33821893C0A79458CA832957F5868 # gitleaks:allow (public key fingerprint, not a secret)
+
+# MagicDNS inside the container is not needed (nothing in it resolves tailnet
+# names) and would take over the container's resolv.conf.
+tailscale_accept_dns: false

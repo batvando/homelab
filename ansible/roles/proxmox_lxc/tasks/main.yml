@@ -239,4 +239,5 @@
     ansible_host: "{{ proxmox_lxc_ip.stdout.split()[3].split('/')[0] }}"
     ansible_user: root
     ansible_ssh_common_args: "-o ProxyJump=pve -o StrictHostKeyChecking=accept-new"
+  changed_when: false # in-memory only; keeps a second run at changed=0
   when: proxmox_lxc_ip is defined and proxmox_lxc_ip.stdout is defined and ' inet ' in proxmox_lxc_ip.stdout

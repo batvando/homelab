@@ -102,3 +102,13 @@ Limits: create-time options (cores, memory, mounts, features) are not
 re-applied to an existing container: use `pct set`, then update the defaults.
 Raw `lxc.*` lines are re-applied on every run, but a running container needs
 `pct reboot` to pick them up (the role says so and does not do it).
+
+## `tailscale` — the container on the tailnet
+
+Runs in the same playbook after `docker_host`: installs Tailscale from its own
+apt repository (key fingerprint pinned; Tailscale does not publish it, so the
+pin only catches a later change) and joins the node as `media`
+(`--accept-dns=false`, no routes, no SSH). The auth key is a secret
+(`host_vars/media/tailscale.sops.yaml`, used with `no_log`) and is only needed
+for the first join. Steps, including the manual ones (create the key, disable
+node-key expiry), are in [docs/network.md](../docs/network.md).
