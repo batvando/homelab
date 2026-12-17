@@ -26,8 +26,8 @@ docker_host_daemon_config:
 docker_host_service_user: mediasvc
 docker_host_service_uid: 1100
 docker_host_media_group: media
-# Name for the group that owns the render node; `render` in the template has
-# another GID, so a distinct name avoids a clash.
+# Name for the group that owns the render node inside the container. Not
+# `render`: the template already has that name with another GID.
 docker_host_render_group: hostrender
 
 # Smoke tests (fail the play on purpose: this is the AppArmor gate).

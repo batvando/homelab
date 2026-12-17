@@ -22,22 +22,18 @@
   changed_when: false
   check_mode: false
 
-- name: Read the host group ids (media, render)
+- name: Read the host group media
   ansible.builtin.getent:
     database: group
-    key: "{{ item }}"
+    key: media
     split: ":"
-  loop: [media, render]
-  register: proxmox_lxc_groups
 
-- name: Host group ids match the shared variables
+- name: Host group media has the shared GID
   ansible.builtin.assert:
-    that:
-      - proxmox_lxc_groups.results[0].ansible_facts.getent_group.media[1] | int == media_gid | int
-      - proxmox_lxc_groups.results[1].ansible_facts.getent_group.render[1] | int == media_render_gid | int
+    that: getent_group.media[1] | int == media_gid | int
     fail_msg: >-
-      Host group media must have GID {{ media_gid }} (run the media_disk role) and
-      group render GID {{ media_render_gid }}. Fix the host or group_vars/all.yml.
+      Host group media must have GID {{ media_gid }} (run the media_disk role).
+      Fix the host or group_vars/all.yml.
 
 - name: The render node exists on the host
   ansible.builtin.stat:
@@ -143,6 +139,31 @@
         path: "/var/tmp/lxc-{{ proxmox_lxc_vmid }}-authorized_keys"
         state: absent
 
+# Create-time options are not re-applied, except the GPU device line: its GID
+# was wrong in the first version, and it must be right for every container.
+- name: Read the container's current config
+  ansible.builtin.command: "pct config {{ proxmox_lxc_vmid }}"
+  register: proxmox_lxc_current
+  changed_when: false
+  check_mode: false
+  when: proxmox_lxc_conf.stat.exists
+
+- name: Device passthrough (iGPU) matches the defaults
+  ansible.builtin.command:
+    argv:
+      - pct
+      - set
+      - "{{ proxmox_lxc_vmid }}"
+      - --dev0
+      - "{{ proxmox_lxc_render_node }},gid={{ media_render_gid }}"
+  when:
+    - proxmox_lxc_conf.stat.exists
+    - >-
+      ('dev0: ' ~ proxmox_lxc_render_node ~ ',gid=' ~ media_render_gid)
+      not in proxmox_lxc_current.stdout_lines
+  changed_when: true
+  register: proxmox_lxc_dev0
+
 # Raw settings go in while the container is stopped. /etc/pve is a FUSE
 # filesystem (pmxcfs): unsafe_writes avoids the temp-file + rename dance.
 - name: Raw LXC settings (idmap, TUN device)
@@ -173,7 +194,7 @@
       host when it is a good moment (this restarts only the container).
   when:
     - proxmox_lxc_conf.stat.exists
-    - proxmox_lxc_raw is changed or proxmox_lxc_apparmor is changed
+    - proxmox_lxc_raw is changed or proxmox_lxc_apparmor is changed or proxmox_lxc_dev0 is changed
 
 # --- start and discover the address ----------------------------------------
 - name: Read the container status
@@ -197,6 +218,16 @@
   changed_when: false
   check_mode: false
   when: "'status: running' in proxmox_lxc_status.stdout or 'status: stopped' in proxmox_lxc_status.stdout"
+
+# A fresh container's sshd needs a few seconds (host keys) before it answers.
+# Wait for its banner from the host, so play 2 does not time out.
+- name: Wait for sshd in the container
+  ansible.builtin.wait_for:
+    host: "{{ proxmox_lxc_ip.stdout.split()[3].split('/')[0] }}"
+    port: 22
+    search_regex: OpenSSH
+    timeout: 120
+  when: proxmox_lxc_ip is defined and proxmox_lxc_ip.stdout is defined and ' inet ' in proxmox_lxc_ip.stdout
 
 # The address (DHCP, fixed by the router reservation for the MAC) is not
 # stored anywhere in the repo: it is found on every run and handed to the

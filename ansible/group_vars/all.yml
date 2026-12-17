@@ -5,7 +5,9 @@
 # GID of the group `media` that owns /mnt/media (created by media_disk).
 media_gid: 2000
 
-# GID of the host group `render` (owner of /dev/dri/renderD128). The LXC keeps
-# the same number so the device node and `group_add` agree. proxmox_lxc asserts
-# that the host really uses this GID.
-media_render_gid: 993
+# GID that owns the render node (/dev/dri/renderD128) INSIDE the LXC. It is
+# container-side only (Proxmox sets it on the device node, `dev0: ...,gid=`), so
+# it does not have to equal the host's `render` GID. A fixed number outside the
+# template's system groups: the template's own groups (kvm 993, render 992) move
+# between Debian releases. Containers use it with `group_add`.
+media_render_gid: 2100
