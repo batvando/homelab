@@ -1,0 +1,5 @@
+---
+- name: Prepare media disk
+  hosts: pve
+  roles:
+    - media_disk

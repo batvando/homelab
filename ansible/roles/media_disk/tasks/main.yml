@@ -1,0 +1,182 @@
+---
+# Rule 1: the disk is addressed by its by-id name only. /dev/sdX names shift
+# when another USB disk is plugged in (the owner's T7 sits on the same
+# server), so a bare /dev/sdX is rejected. Loop devices are allowed for the
+# fake-disk tests (tests/reset-fake-disk.sh).
+- name: Media disk device is set and is a by-id (or loop) path
+  ansible.builtin.assert:
+    that:
+      - media_disk_device is defined
+      - media_disk_device is match('^(/dev/disk/by-id/.+|/dev/loop[0-9]+)$')
+    fail_msg: >-
+      media_disk_device must be /dev/disk/by-id/... (or /dev/loopN for tests),
+      never /dev/sdX. Got: {{ media_disk_device | default('undefined') }}
+
+- name: Show which disk this run targets
+  ansible.builtin.debug:
+    msg: "Target disk: {{ media_disk_device_display }}, wipe={{ media_disk_wipe | bool }}"
+
+- name: Stat the media disk
+  ansible.builtin.stat:
+    follow: true
+    path: "{{ media_disk_device }}"
+  register: media_disk_stat
+
+- name: Media disk device exists and is a block device
+  ansible.builtin.assert:
+    that:
+      - media_disk_stat.stat.exists
+      - media_disk_stat.stat.isblk
+
+# Wipe gate (rule 3): wipe only with -e media_disk_wipe=true, and never a
+# disk that already holds our ext4 filesystem.
+- name: Read the disk layout (disk + partitions, filesystem, label)
+  ansible.builtin.command:
+    argv: [lsblk, --json, --list, --paths, -o, "NAME,FSTYPE,LABEL", "{{ media_disk_device }}"]
+  register: media_disk_lsblk
+  changed_when: false # read-only
+  check_mode: false # read-only, so safe to run under --check too
+
+- name: Parse the layout into a list of block devices
+  ansible.builtin.set_fact:
+    media_disk_blockdevs: "{{ (media_disk_lsblk.stdout | from_json).blockdevices }}"
+
+- name: Refuse to wipe a disk that already holds the media filesystem
+  ansible.builtin.assert:
+    that:
+      - >-
+        media_disk_blockdevs
+        | selectattr('fstype', 'equalto', 'ext4')
+        | selectattr('label', 'equalto', media_disk_label)
+        | list | length == 0
+    fail_msg: >-
+      Refusing to wipe: the disk already holds ext4 labelled '{{ media_disk_label }}'.
+      Run without media_disk_wipe.
+  when: media_disk_wipe | bool
+
+# Without the wipe flag the disk must be blank or already ours. Otherwise stop
+# here: parted would rename the first foreign partition before the format
+# step noticed (seen on the fake disk laid out like the Passport).
+- name: Refuse to touch a disk that holds other data (no wipe flag)
+  ansible.builtin.assert:
+    that:
+      - >-
+        media_disk_blockdevs
+        | rejectattr('fstype', 'none')
+        | rejectattr('fstype', 'equalto', 'ext4')
+        | list | length == 0
+      - >-
+        media_disk_blockdevs
+        | selectattr('fstype', 'equalto', 'ext4')
+        | rejectattr('label', 'equalto', media_disk_label)
+        | list | length == 0
+    fail_msg: >-
+      {{ media_disk_device_display }} holds other filesystems or partitions. If this is
+      the disk to erase, run once with -e media_disk_wipe=true.
+  when: not (media_disk_wipe | bool)
+
+# Partitions first, disk last: wiping only the disk's partition table leaves
+# the old filesystems inside the partitions, and the one at 1 MiB would come
+# back once parted creates the new partition 1 at the same offset.
+- name: Wipe all signatures (partitions, then partition table)
+  ansible.builtin.command:
+    argv: "{{ ['wipefs', '--all'] + (media_disk_blockdevs | map(attribute='name') | reverse | list) }}"
+  register: media_disk_wipefs
+  changed_when: media_disk_wipefs.stdout | length > 0 # wipefs prints one line per erased signature
+  when: media_disk_wipe | bool
+
+- name: Stat the partition node (read-only, only matters for --check)
+  ansible.builtin.stat:
+    path: "{{ media_disk_partition }}"
+  register: media_disk_part_stat
+
+- name: Partition disk (one GPT partition, whole disk)
+  community.general.parted:
+    device: "{{ media_disk_device }}"
+    name: "{{ media_disk_label }}"
+    number: 1
+    label: gpt
+    fs_type: ext4
+    part_start: 1MiB
+    part_end: 100%
+    state: present
+
+# The partition node appears asynchronously (udev) after parted.
+- name: Wait for udev to create the partition node
+  ansible.builtin.command: udevadm settle
+  changed_when: false
+
+# --check cannot simulate a wipe or a new partition (nothing is written), so the
+# steps that need the partition's real state are skipped in that case instead
+# of failing on missing or old data.
+- name: Format and mount
+  when: not ansible_check_mode or (media_disk_part_stat.stat.exists and not (media_disk_wipe | bool))
+  block:
+    # Rule 5: force=false only creates a filesystem on a blank partition. It never
+    # reformats: an existing ext4 is left alone, a different filesystem is an error.
+    # The filesystem goes on the PARTITION, not the whole disk.
+    - name: Create ext4 on the partition
+      community.general.filesystem:
+        dev: "{{ media_disk_partition }}"
+        fstype: ext4
+        force: false
+        opts: "-L {{ media_disk_label }} -m 0"
+
+    # Mount by UUID: it is unique per filesystem. A LABEL can appear twice (the
+    # fake test disk, a second disk called 'media') and mount would pick one
+    # silently. Read the UUID from the disk so a rebuild finds the existing one.
+    - name: Read the filesystem UUID
+      ansible.builtin.command:
+        argv: [blkid, --match-tag, UUID, --output, value, "{{ media_disk_partition }}"]
+      register: media_disk_uuid
+      changed_when: false
+      failed_when: media_disk_uuid.rc not in [0, 2] # 2 = no filesystem (check mode on a blank disk)
+      check_mode: false
+
+    - name: Filesystem has a UUID
+      ansible.builtin.assert:
+        that: media_disk_uuid.stdout | length > 0
+        fail_msg: "No filesystem found on {{ media_disk_partition }}"
+      when: not ansible_check_mode
+
+    # state=mounted writes /etc/fstab and mounts now.
+    # nofail + short device timeout: a missing USB disk must not block boot
+    #   (Proxmox and Home Assistant come up regardless).
+    # noatime: no metadata write on every read.
+    - name: Mount the media disk
+      ansible.posix.mount:
+        src: "UUID={{ media_disk_uuid.stdout }}"
+        path: "{{ media_disk_mount_point }}"
+        state: mounted
+        fstype: ext4
+        opts: "defaults,noatime,nofail,x-systemd.device-timeout=10s"
+      when: media_disk_uuid.stdout | length > 0
+
+- name: Note that check mode could not simulate format and mount
+  ansible.builtin.debug:
+    msg: "Check mode: the partition does not exist yet or a wipe is pending, so format and mount are not simulated."
+  when: ansible_check_mode and not (media_disk_part_stat.stat.exists and not (media_disk_wipe | bool))
+
+# Fixed GID: files on disk store the number, not the name. Containers in M3
+# (Jellyfin, Radarr, Samba) each have their own /etc/group, so 'media' must be
+# the same number everywhere, and after a rebuild of the host. 2000 is clear of
+# the system groups (<1000) and the first human users (1000+).
+- name: Create the media group
+  ansible.builtin.group:
+    name: "{{ media_disk_group }}"
+    gid: "{{ media_disk_gid }}"
+    state: present
+
+# Mode 2775: the leading 2 is the setgid bit on a directory. New files and
+# subfolders inherit the folder's group (media) instead of the creator's own
+# primary group, so everything stays reachable for all media members.
+# 775 = rwx owner (root), rwx group (media), r-x others.
+# The mode is a quoted string: unquoted, YAML reads 2775 as decimal.
+- name: Create the media folders
+  ansible.builtin.file:
+    path: "{{ media_disk_mount_point }}/{{ item }}"
+    state: directory
+    owner: root
+    group: "{{ media_disk_group }}"
+    mode: "{{ media_disk_dir_mode }}"
+  loop: "{{ media_disk_dirs }}"
