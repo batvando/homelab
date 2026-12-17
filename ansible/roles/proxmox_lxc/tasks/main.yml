@@ -1,0 +1,211 @@
+---
+# Creates the unprivileged Debian 13 LXC that hosts Docker, Jellyfin, Radarr
+# and Sonarr. Additive and idempotent: an existing container is never
+# recreated; its create-time options (cores, memory, mounts, ...) are not
+# re-applied. Change those with `pct set` and update the defaults.
+- name: Required variables are set
+  ansible.builtin.assert:
+    that:
+      - proxmox_lxc_mac is defined
+      - proxmox_lxc_mac is match('^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$')
+      - media_gid is defined
+      - media_render_gid is defined
+    fail_msg: >-
+      proxmox_lxc_mac (encrypted host vars), media_gid and media_render_gid
+      (group_vars/all.yml) must be set.
+
+# The container bind-mounts the media disk. If the disk is not mounted, the
+# container would silently get an empty directory on the root filesystem.
+- name: The media disk is mounted on the host
+  ansible.builtin.command:
+    argv: [findmnt, --noheadings, --mountpoint, "{{ proxmox_lxc_media_mount }}"]
+  changed_when: false
+  check_mode: false
+
+- name: Read the host group ids (media, render)
+  ansible.builtin.getent:
+    database: group
+    key: "{{ item }}"
+    split: ":"
+  loop: [media, render]
+  register: proxmox_lxc_groups
+
+- name: Host group ids match the shared variables
+  ansible.builtin.assert:
+    that:
+      - proxmox_lxc_groups.results[0].ansible_facts.getent_group.media[1] | int == media_gid | int
+      - proxmox_lxc_groups.results[1].ansible_facts.getent_group.render[1] | int == media_render_gid | int
+    fail_msg: >-
+      Host group media must have GID {{ media_gid }} (run the media_disk role) and
+      group render GID {{ media_render_gid }}. Fix the host or group_vars/all.yml.
+
+- name: The render node exists on the host
+  ansible.builtin.stat:
+    path: "{{ proxmox_lxc_render_node }}"
+  register: proxmox_lxc_render_stat
+  failed_when: not (proxmox_lxc_render_stat.stat.exists and proxmox_lxc_render_stat.stat.ischr)
+
+# root may map host GID media_gid 1:1 (the idmap line above). Without this the
+# container does not start.
+- name: Allow root to map the media GID
+  ansible.builtin.lineinfile:
+    path: /etc/subgid
+    line: "root:{{ media_gid }}:1"
+    regexp: "^root:{{ media_gid }}:1$"
+
+# --- template -------------------------------------------------------------
+- name: Refresh the template catalogue
+  ansible.builtin.command: pveam update
+  changed_when: false
+  check_mode: false
+
+- name: List the templates in the catalogue
+  ansible.builtin.command: pveam available --section system
+  register: proxmox_lxc_available
+  changed_when: false
+  check_mode: false
+
+- name: Pick the newest matching template
+  ansible.builtin.set_fact:
+    proxmox_lxc_template: >-
+      {{ proxmox_lxc_available.stdout_lines | map('split') | map(attribute='1')
+         | select('match', proxmox_lxc_template_pattern)
+         | community.general.version_sort | last }}
+
+- name: List the downloaded templates
+  ansible.builtin.command: "pveam list {{ proxmox_lxc_template_storage }}"
+  register: proxmox_lxc_downloaded
+  changed_when: false
+  check_mode: false
+
+- name: Download the template
+  ansible.builtin.command: "pveam download {{ proxmox_lxc_template_storage }} {{ proxmox_lxc_template }}"
+  when: proxmox_lxc_template not in proxmox_lxc_downloaded.stdout
+  changed_when: true
+
+# --- container ------------------------------------------------------------
+- name: Is the container already there?
+  ansible.builtin.stat:
+    path: "/etc/pve/lxc/{{ proxmox_lxc_vmid }}.conf"
+  register: proxmox_lxc_conf
+
+- name: Create the container (stopped)
+  when: not proxmox_lxc_conf.stat.exists
+  block:
+    - name: Copy the SSH public key to the host (temporary)
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.file', proxmox_lxc_ssh_public_key_file | expanduser) }}\n"
+        dest: "/var/tmp/lxc-{{ proxmox_lxc_vmid }}-authorized_keys"
+        mode: "0600"
+
+    - name: Run pct create
+      ansible.builtin.command:
+        argv:
+          - pct
+          - create
+          - "{{ proxmox_lxc_vmid }}"
+          - "{{ proxmox_lxc_template_storage }}:vztmpl/{{ proxmox_lxc_template }}"
+          - --hostname
+          - "{{ proxmox_lxc_hostname }}"
+          - --description
+          - "Docker host for Jellyfin, Radarr, Sonarr. Managed by Ansible (homelab repo, role proxmox_lxc)."
+          - --ostype
+          - debian
+          - --unprivileged
+          - "1"
+          - --features
+          - nesting=1,keyctl=1
+          - --cores
+          - "{{ proxmox_lxc_cores }}"
+          - --memory
+          - "{{ proxmox_lxc_memory_mb }}"
+          - --swap
+          - "{{ proxmox_lxc_swap_mb }}"
+          - --rootfs
+          - "{{ proxmox_lxc_rootfs_storage }}:{{ proxmox_lxc_rootfs_size_gb }}"
+          - --net0
+          - "name=eth0,bridge={{ proxmox_lxc_bridge }},hwaddr={{ proxmox_lxc_mac }},ip=dhcp,firewall=0"
+          - --mp0
+          - "{{ proxmox_lxc_media_mount }},mp={{ proxmox_lxc_data_path }},backup=0"
+          - --dev0
+          - "{{ proxmox_lxc_render_node }},gid={{ media_render_gid }}"
+          - --ssh-public-keys
+          - "/var/tmp/lxc-{{ proxmox_lxc_vmid }}-authorized_keys"
+          - --onboot
+          - "1"
+          - --start
+          - "0"
+      changed_when: true
+
+  always:
+    - name: Remove the temporary key file
+      ansible.builtin.file:
+        path: "/var/tmp/lxc-{{ proxmox_lxc_vmid }}-authorized_keys"
+        state: absent
+
+# Raw settings go in while the container is stopped. /etc/pve is a FUSE
+# filesystem (pmxcfs): unsafe_writes avoids the temp-file + rename dance.
+- name: Raw LXC settings (idmap, TUN device)
+  ansible.builtin.lineinfile:
+    path: "/etc/pve/lxc/{{ proxmox_lxc_vmid }}.conf"
+    line: "{{ item }}"
+    regexp: "^{{ item | regex_escape }}$"
+    unsafe_writes: true
+  loop: "{{ proxmox_lxc_raw_lines }}"
+  register: proxmox_lxc_raw
+  when: proxmox_lxc_conf.stat.exists or not ansible_check_mode
+
+- name: AppArmor profile (only if the Docker smoke test needed it)
+  ansible.builtin.lineinfile:
+    path: "/etc/pve/lxc/{{ proxmox_lxc_vmid }}.conf"
+    line: "lxc.apparmor.profile: unconfined"
+    regexp: "^lxc\\.apparmor\\.profile:"
+    state: "{{ 'present' if proxmox_lxc_apparmor_unconfined else 'absent' }}"
+    unsafe_writes: true
+  register: proxmox_lxc_apparmor
+  when: proxmox_lxc_conf.stat.exists or not ansible_check_mode
+
+- name: Tell that a running container needs a restart for new raw settings
+  ansible.builtin.debug:
+    msg: >-
+      The container config changed while it already existed. It is NOT
+      restarted automatically: run `pct reboot {{ proxmox_lxc_vmid }}` on the
+      host when it is a good moment (this restarts only the container).
+  when:
+    - proxmox_lxc_conf.stat.exists
+    - proxmox_lxc_raw is changed or proxmox_lxc_apparmor is changed
+
+# --- start and discover the address ----------------------------------------
+- name: Read the container status
+  ansible.builtin.command: "pct status {{ proxmox_lxc_vmid }}"
+  register: proxmox_lxc_status
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: Start the container
+  ansible.builtin.command: "pct start {{ proxmox_lxc_vmid }}"
+  when: "'status: stopped' in proxmox_lxc_status.stdout"
+  changed_when: true
+
+- name: Wait for an IPv4 address on eth0
+  ansible.builtin.command: "pct exec {{ proxmox_lxc_vmid }} -- ip -4 -o addr show dev eth0"
+  register: proxmox_lxc_ip
+  until: proxmox_lxc_ip.rc == 0 and ' inet ' in proxmox_lxc_ip.stdout
+  retries: 30
+  delay: 2
+  changed_when: false
+  check_mode: false
+  when: "'status: running' in proxmox_lxc_status.stdout or 'status: stopped' in proxmox_lxc_status.stdout"
+
+# The address (DHCP, fixed by the router reservation for the MAC) is not
+# stored anywhere in the repo: it is found on every run and handed to the
+# guest plays through the in-memory inventory.
+- name: Add the container to the in-memory inventory
+  ansible.builtin.add_host:
+    name: "{{ proxmox_lxc_inventory_name }}"
+    groups: media_ready
+    ansible_host: "{{ proxmox_lxc_ip.stdout.split()[3].split('/')[0] }}"
+    ansible_user: root
+    ansible_ssh_common_args: "-o ProxyJump=pve -o StrictHostKeyChecking=accept-new"
+  when: proxmox_lxc_ip is defined and proxmox_lxc_ip.stdout is defined and ' inet ' in proxmox_lxc_ip.stdout

@@ -1,0 +1,51 @@
+---
+# proxmox_lxc_mac comes from the encrypted host vars (host_vars/pve/proxmox_lxc.sops.yaml).
+# media_gid and media_render_gid come from group_vars/all.yml.
+
+proxmox_lxc_vmid: 200
+proxmox_lxc_hostname: media
+# Name of the host in the in-memory inventory the guest plays use.
+proxmox_lxc_inventory_name: media
+
+# Debian 13 template: the newest one in the Proxmox catalogue that matches.
+proxmox_lxc_template_storage: local
+proxmox_lxc_template_pattern: '^debian-13-standard_.*_amd64\.tar\.zst$'
+
+proxmox_lxc_rootfs_storage: local-lvm
+proxmox_lxc_rootfs_size_gb: 32
+proxmox_lxc_cores: 4
+proxmox_lxc_memory_mb: 4096
+proxmox_lxc_swap_mb: 512
+proxmox_lxc_bridge: vmbr0
+
+# Public key for root in the container. Read on the controller (the Mac), never
+# stored in the repo.
+proxmox_lxc_ssh_public_key_file: ~/.ssh/homelab.pub
+
+# The media disk (mounted on the host by the media_disk role) appears in the
+# container at /data (bind mount, not part of vzdump backups).
+proxmox_lxc_media_mount: /mnt/media
+proxmox_lxc_data_path: /data
+
+# Intel iGPU render node, passed into the container with group media_render_gid.
+proxmox_lxc_render_node: /dev/dri/renderD128
+
+# Docker inside an unprivileged LXC can fail on a runc/AppArmor error on
+# Proxmox 9. Default stays secure; flip to true for THIS container only if the
+# Docker smoke test fails with that error, and record it in docs/.
+proxmox_lxc_apparmor_unconfined: false
+
+# Raw LXC settings that `pct create` cannot express. Written while the
+# container is stopped.
+#  - idmap: container GIDs 0-1999 and 2001-65535 use the usual unprivileged
+#    range at host 100000+; container GID 2000 (media) is host GID 2000, so
+#    files owned by group media on the disk keep their group inside.
+#    /etc/subgid must allow root to map GID 2000 (done below).
+#  - TUN device for Tailscale inside the container (10:200 = /dev/net/tun).
+proxmox_lxc_raw_lines:
+  - "lxc.idmap: u 0 100000 65536"
+  - "lxc.idmap: g 0 100000 {{ media_gid }}"
+  - "lxc.idmap: g {{ media_gid }} {{ media_gid }} 1"
+  - "lxc.idmap: g {{ media_gid + 1 }} {{ 100000 + media_gid + 1 }} {{ 65536 - media_gid - 1 }}"
+  - "lxc.cgroup2.devices.allow: c 10:200 rwm"
+  - "lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file"

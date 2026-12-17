@@ -1,3 +1,9 @@
 proxmox:
   hosts:
     pve:
+
+# `media` gets its address (and ProxyJump through pve) at run time from the
+# proxmox_lxc role; see media-lxc.yml. Nothing about it is stored here.
+guests:
+  hosts:
+    media:
