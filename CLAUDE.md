@@ -68,6 +68,9 @@ TODO (M1): yamllint, test VM workflow.
 ## Workflow
 - **Plan before code**: each milestone starts in plan mode; the owner reviews
   the plan before anything is built.
+- **Claude writes** Ansible, Compose, OpenTofu, CI and Bash. The owner sets the
+  requirements (including what must never happen), reviews every change and
+  runs anything destructive. Code the owner can't explain doesn't merge.
 - **Python is written by the owner first**, then reviewed by Claude
   (exporter, report tools). Don't generate Python components from scratch.
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `ci:`), scoped
