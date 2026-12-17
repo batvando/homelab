@@ -27,7 +27,8 @@ proxmox_lxc_ssh_public_key_file: ~/.ssh/homelab.pub
 proxmox_lxc_media_mount: /mnt/media
 proxmox_lxc_data_path: /data
 
-# Intel iGPU render node, passed into the container with group media_render_gid.
+# Intel iGPU render node, passed into the container; the node is owned by
+# container GID media_render_gid (group_vars/all.yml).
 proxmox_lxc_render_node: /dev/dri/renderD128
 
 # Docker inside an unprivileged LXC can fail on a runc/AppArmor error on

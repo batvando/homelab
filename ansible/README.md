@@ -81,7 +81,7 @@ What the container gets, and why:
 | unprivileged, `nesting=1,keyctl=1` | needed for Docker inside an LXC without giving it host root |
 | `/mnt/media` bind-mounted at `/data` | one filesystem for `inbox/` and `media/` → imports are atomic moves; the disk stays mounted by the host |
 | GID idmap: container GID 2000 = host GID 2000 | files on the disk are group `media` (2000); the container sees the same number, so `2775` + group works without chown games. Other IDs use the normal `100000+` shift. Needs `root:2000:1` in the host's `/etc/subgid` (the role adds it) |
-| `dev0` = `/dev/dri/renderD128` (GID 993) | Quick Sync (VA-API) for Jellyfin; the GID is the host's `render` group |
+| `dev0` = `/dev/dri/renderD128`, owned by container GID 2100 | Quick Sync (VA-API) for Jellyfin. 2100 is a fixed container-side number (the template's own `kvm`/`render` GIDs move between releases); containers use it with `group_add`. The role re-applies this one line on an existing container |
 | `/dev/net/tun` | Tailscale inside the container (next PR) |
 | fixed MAC (encrypted var) + DHCP | the router reserves the address for the MAC (by hand, router is app-only); no IP is stored in the repo |
 | `backup=0` on the data mount | vzdump must not copy the media disk |
