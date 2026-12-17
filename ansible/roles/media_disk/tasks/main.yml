@@ -1,0 +1,100 @@
+---
+# Check
+- name: Stat the media disk
+  ansible.builtin.stat:
+    follow: true
+    path: "{{ media_disk_device }}"
+  register: media_disk_stat
+# Assert
+- name: Media disk device exists and it's block device
+  ansible.builtin.assert:
+    that:
+      - media_disk_stat.stat.exists
+      - media_disk_stat.stat.isblk
+# Wipe gate (rule 3): wipe only with -e media_disk_wipe=true, and never a
+# disk that already holds our ext4 filesystem.
+- name: Read the disk layout (disk + partitions, filesystem, label)
+  ansible.builtin.command:
+    argv: [lsblk, --json, --list, --paths, -o, "NAME,FSTYPE,LABEL", "{{ media_disk_device }}"]
+  register: media_disk_lsblk
+  changed_when: false # read-only
+  check_mode: false # read-only, so safe to run under --check too
+
+- name: Parse the layout into a list of block devices
+  ansible.builtin.set_fact:
+    media_disk_blockdevs: "{{ (media_disk_lsblk.stdout | from_json).blockdevices }}"
+
+- name: Refuse to wipe a disk that already holds the media filesystem
+  ansible.builtin.assert:
+    that:
+      - >-
+        media_disk_blockdevs
+        | selectattr('fstype', 'equalto', 'ext4')
+        | selectattr('label', 'equalto', media_disk_label)
+        | list | length == 0
+    fail_msg: >-
+      Refusing to wipe: the disk already holds ext4 labelled '{{ media_disk_label }}'.
+      Run without media_disk_wipe.
+  when: media_disk_wipe | bool
+
+# Partitions first, disk last: wiping only the disk's partition table leaves
+# the old filesystems inside the partitions, and the one at 1 MiB would come
+# back once parted creates the new partition 1 at the same offset.
+- name: Wipe all signatures (partitions, then partition table)
+  ansible.builtin.command:
+    argv: "{{ ['wipefs', '--all'] + (media_disk_blockdevs | map(attribute='name') | reverse | list) }}"
+  register: media_disk_wipefs
+  changed_when: media_disk_wipefs.stdout | length > 0 # wipefs prints one line per erased signature
+  when: media_disk_wipe | bool
+# Partition
+- name: Partition disk
+  community.general.parted:
+    device: "{{ media_disk_device }}"
+    name: media
+    number: 1
+    label: gpt
+    fs_type: ext4
+    state: present
+# Format
+- name: Format disk
+  community.general.filesystem:
+    dev: "{{ media_disk_device }}"
+    fstype: ext4
+    force: false
+    opts: -L media -m 0
+# Mount
+- name: Mount disk
+  ansible.posix.mount:
+    src: "{{ media_disk_device }}"
+    path: /mnt/media
+    state: mounted
+    fstype: ext4
+    opts: "defaults,noatime,nofail,x-systemd.device-timeout=10s"
+# Create media group
+- name: Create group for media
+  ansible.builtin.group:
+    name: media
+    state: present
+    gid: 2000
+# Create dirs downloads, inbox, media
+- name: Create downloads dir
+  ansible.builtin.file:
+    path: /mnt/media/downloads
+    owner: root
+    group: media
+    mode: 2775
+    state: present
+- name: Create inbox dir
+  ansible.builtin.file:
+    path: /mnt/media/inbox
+    owner: root
+    group: media
+    mode: 2775
+    state: present
+- name: Create media dir
+  ansible.builtin.file:
+    path: /mnt/media/media
+    owner: root
+    group: media
+    mode: 2775
+    state: present
