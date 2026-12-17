@@ -1,0 +1,38 @@
+---
+# media_gid and media_render_gid come from group_vars/all.yml.
+
+# Docker's apt signing key. The role refuses to use a key with another
+# fingerprint (published at https://docs.docker.com/engine/install/debian/).
+docker_host_apt_key_url: https://download.docker.com/linux/debian/gpg
+docker_host_apt_key_path: /etc/apt/keyrings/docker.asc
+docker_host_apt_key_fingerprint: 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+
+docker_host_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+# Rotate container logs, or a chatty container fills the 32 GB rootfs.
+docker_host_daemon_config:
+  log-driver: local
+  log-opts:
+    max-size: 10m
+    max-file: "3"
+
+# Service account the containers run as. Primary group = media, so files
+# created on the disk belong to group media (GID 2000, same on the host).
+docker_host_service_user: mediasvc
+docker_host_service_uid: 1100
+docker_host_media_group: media
+# Name for the group that owns the render node; `render` in the template has
+# another GID, so a distinct name avoids a clash.
+docker_host_render_group: hostrender
+
+# Smoke tests (fail the play on purpose: this is the AppArmor gate).
+docker_host_smoke_test: true
+# Jellyfin ships jellyfin-ffmpeg and vainfo; the same tag is pinned in
+# compose/media/compose.yaml (looked up 2026-12-17).
+docker_host_gpu_test_image: jellyfin/jellyfin:12.4.20261026-211555
+docker_host_render_node: /dev/dri/renderD128

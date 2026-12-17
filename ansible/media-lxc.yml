@@ -1,0 +1,23 @@
+---
+# Play 1 creates (or finds) the container on the Proxmox host and puts it in
+# the in-memory inventory as host `media` (group media_ready) with its current
+# DHCP address, reached through `pve` (ProxyJump). Play 2 configures it.
+# With --check on a host that has no container yet, play 2 is skipped.
+- name: Create the media LXC on the Proxmox host
+  hosts: pve
+  roles:
+    - proxmox_lxc
+
+- name: Configure the media LXC (Docker host)
+  hosts: media_ready
+  gather_facts: false
+  pre_tasks:
+    # The Debian template ships without Python; Ansible modules need it.
+    - name: Python for Ansible (raw, before facts)
+      ansible.builtin.raw: test -x /usr/bin/python3 || (apt-get update && apt-get install -y python3 python3-apt)
+      register: media_python
+      changed_when: "'Setting up python3' in media_python.stdout"
+    - name: Gather facts
+      ansible.builtin.setup:
+  roles:
+    - docker_host

@@ -1,0 +1,11 @@
+---
+# Numbers that must be identical on the Proxmox host, in the LXC and in every
+# container (see roles/media_disk, roles/proxmox_lxc, roles/docker_host).
+
+# GID of the group `media` that owns /mnt/media (created by media_disk).
+media_gid: 2000
+
+# GID of the host group `render` (owner of /dev/dri/renderD128). The LXC keeps
+# the same number so the device node and `group_add` agree. proxmox_lxc asserts
+# that the host really uses this GID.
+media_render_gid: 993

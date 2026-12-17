@@ -11,7 +11,7 @@ Tailscale for remote access, restic backups. Target design:
 ## Layout
 | Path | Purpose | Milestone | Status |
 |---|---|---|---|
-| `ansible/` | Host + guest configuration (roles, playbooks, inventory) | M1 | active (`media_disk`) |
+| `ansible/` | Host + guest configuration (roles, playbooks, inventory) | M1 | active (`media_disk`, `proxmox_lxc`, `docker_host`) |
 | `compose/` | One folder per Docker Compose stack | M3 | empty |
 | `tofu/` | OpenTofu for Proxmox VMs/LXCs | later | empty |
 | `exporter/` | Python Prometheus exporter | M5 | empty |
@@ -56,6 +56,7 @@ cd ansible                                   # ansible.cfg, inventory and collec
 ansible-galaxy collection install -r requirements.yml
 ansible pve -m ping
 ansible-playbook media-disk.yml --check --diff
+ansible-playbook media-lxc.yml --check --diff    # Docker host LXC (see ansible/README.md)
 ansible-lint                                 # run from ansible/ (see ansible/README.md)
 ```
 Disk roles are tested on a fake loop device only (`ansible/tests/`); a wipe of

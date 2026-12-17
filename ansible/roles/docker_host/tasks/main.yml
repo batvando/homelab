@@ -1,0 +1,144 @@
+---
+# Docker Engine + Compose plugin inside the unprivileged LXC, plus the
+# accounts the containers run as. Runs in the guest (Debian 13).
+- name: Required variables are set
+  ansible.builtin.assert:
+    that:
+      - media_gid is defined
+      - media_render_gid is defined
+    fail_msg: media_gid and media_render_gid come from group_vars/all.yml.
+
+# python3-debian: required by the deb822_repository module on the target.
+- name: Packages needed to add Docker's repository
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, gnupg, python3-debian]
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Keyring directory
+  ansible.builtin.file:
+    path: "{{ docker_host_apt_key_path | dirname }}"
+    state: directory
+    mode: "0755"
+
+# Download, then verify the fingerprint BEFORE the key is trusted by apt.
+- name: Docker apt key, downloaded and verified
+  block:
+    - name: Download Docker's apt key
+      ansible.builtin.get_url:
+        url: "{{ docker_host_apt_key_url }}"
+        dest: "{{ docker_host_apt_key_path }}"
+        mode: "0644"
+
+    - name: Read the key fingerprint
+      ansible.builtin.command:
+        argv: [gpg, --show-keys, --with-colons, "{{ docker_host_apt_key_path }}"]
+      register: docker_host_key_info
+      changed_when: false
+
+    - name: The key is the one Docker publishes
+      ansible.builtin.assert:
+        that: "('fpr:::::::::' ~ docker_host_apt_key_fingerprint ~ ':') in docker_host_key_info.stdout"
+        fail_msg: Docker apt key fingerprint does not match docker_host_apt_key_fingerprint. Not using it.
+  rescue:
+    - name: Remove the unverified key
+      ansible.builtin.file:
+        path: "{{ docker_host_apt_key_path }}"
+        state: absent
+    - name: Stop
+      ansible.builtin.fail:
+        msg: Docker apt key could not be verified. The key file was removed.
+
+- name: Docker apt repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/debian
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: stable
+    architectures: amd64
+    signed_by: "{{ docker_host_apt_key_path }}"
+
+- name: Docker Engine and Compose plugin
+  ansible.builtin.apt:
+    name: "{{ docker_host_packages }}"
+    update_cache: true
+  notify: Restart docker
+
+- name: Docker daemon config (log rotation)
+  ansible.builtin.copy:
+    content: "{{ docker_host_daemon_config | to_nice_json }}\n"
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+  notify: Restart docker
+
+- name: Docker is enabled and running
+  ansible.builtin.service:
+    name: docker
+    enabled: true
+    state: started
+
+# The same numbers as on the Proxmox host (see group_vars/all.yml).
+- name: Group media (same GID as on the host)
+  ansible.builtin.group:
+    name: "{{ docker_host_media_group }}"
+    gid: "{{ media_gid }}"
+
+- name: Group that owns the render node (same GID as on the host)
+  ansible.builtin.group:
+    name: "{{ docker_host_render_group }}"
+    gid: "{{ media_render_gid }}"
+
+- name: Service user for the containers
+  ansible.builtin.user:
+    name: "{{ docker_host_service_user }}"
+    uid: "{{ docker_host_service_uid }}"
+    group: "{{ docker_host_media_group }}"
+    groups: [docker, "{{ docker_host_render_group }}"]
+    append: true
+    shell: /usr/sbin/nologin
+    create_home: false
+    system: false
+
+- name: Flush handlers before the smoke tests
+  ansible.builtin.meta: flush_handlers
+
+- name: Smoke tests
+  when: docker_host_smoke_test | bool
+  tags: [smoke]
+  block:
+    - name: Run hello-world in a container
+      ansible.builtin.command: docker run --rm hello-world
+      register: docker_host_hello
+      changed_when: false
+
+    - name: Hello-world ran
+      ansible.builtin.assert:
+        that: "'Hello from Docker!' in docker_host_hello.stdout"
+
+    # Proves the render node reaches a container AND the GPU driver works.
+    - name: Run vainfo inside a container (Quick Sync via VA-API)
+      ansible.builtin.command:
+        argv:
+          - docker
+          - run
+          - --rm
+          - --device
+          - "{{ docker_host_render_node }}"
+          - --group-add
+          - "{{ media_render_gid }}"
+          - --entrypoint
+          - /usr/lib/jellyfin-ffmpeg/vainfo
+          - "{{ docker_host_gpu_test_image }}"
+          - --display
+          - drm
+          - --device
+          - "{{ docker_host_render_node }}"
+      register: docker_host_vainfo
+      changed_when: false
+
+    - name: The iGPU offers H.264 and HEVC decoding
+      ansible.builtin.assert:
+        that:
+          - "'VAProfileH264' in docker_host_vainfo.stdout"
+          - "'VAProfileHEVCMain' in docker_host_vainfo.stdout"
