@@ -21,13 +21,26 @@ BRIDGE="${BRIDGE:-vmbr0}"
 CORES="${CORES:-2}"
 MEMORY_MB="${MEMORY_MB:-4096}"
 DISK_SIZE="${DISK_SIZE:-32G}"
-# dresden elektronik ConBee II; matched by vendor:product, so any USB port works
-ZIGBEE_USB_ID="${ZIGBEE_USB_ID:-1cf1:0030}"
+# USB devices to pass through: space-separated vendor:product IDs (see lsusb).
+# Default: dresden elektronik ConBee II. USB_IDS="" passes through nothing.
+# Matched by ID, so the port doesn't matter for passthrough, but keep Zigbee
+# sticks away from USB 3 ports (2.4 GHz noise).
+USB_IDS="${USB_IDS-1cf1:0030}"
 : "${HAOS_MAC:?set HAOS_MAC (locally administered, e.g. 52:xx:xx:xx:xx:xx)}"
 
 IMG_NAME="haos_ova-${HAOS_VERSION}.qcow2"
 IMG_URL="https://github.com/home-assistant/operating-system/releases/download/${HAOS_VERSION}/${IMG_NAME}.xz"
 WORKDIR="/var/tmp/haos-${HAOS_VERSION}"
+
+usb_args=()
+read -ra usb_ids <<<"$USB_IDS"
+for id in "${usb_ids[@]}"; do
+  if [[ ! "$id" =~ ^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$ ]]; then
+    echo "invalid USB ID '$id' in USB_IDS; expected vendor:product, e.g. 1cf1:0030" >&2
+    exit 1
+  fi
+  usb_args+=("--usb$((${#usb_args[@]} / 2))" "host=${id}")
+done
 
 if qm status "$VMID" &>/dev/null; then
   echo "VMID $VMID already exists; refusing to overwrite." >&2
@@ -58,7 +71,7 @@ qm create "$VMID" \
   --scsi0 "${STORAGE}:0,import-from=${WORKDIR}/${IMG_NAME},discard=on,ssd=1,iothread=1" \
   --boot order=scsi0 \
   --net0 "virtio=${HAOS_MAC},bridge=${BRIDGE}" \
-  --usb0 "host=${ZIGBEE_USB_ID}" \
+  "${usb_args[@]}" \
   --agent enabled=1 \
   --tablet 0 \
   --onboot 1 \
