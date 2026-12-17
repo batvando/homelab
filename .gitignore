@@ -20,6 +20,7 @@ keys.txt
 
 # --- Ansible ---
 *.retry
+ansible/.ansible
 
 # --- Python ---
 __pycache__/
