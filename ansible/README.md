@@ -61,3 +61,44 @@ ansible-playbook media-disk.yml $V -e media_disk_wipe=true
 The variable must be spelled exactly `media_disk_device`: Ansible silently
 ignores an unknown `-e` name and would use the real disk from the sops file.
 Before the next reset, remove the test line from `/etc/fstab` on the server.
+
+## `proxmox_lxc` + `docker_host` — the Docker host (LXC)
+
+`media-lxc.yml` creates an **unprivileged Debian 13 LXC** (VMID 200, name
+`media`) on `pve` and installs Docker in it. Jellyfin, Radarr and Sonarr
+(`compose/media/`) run in that Docker.
+
+```bash
+ansible-playbook media-lxc.yml --check --diff   # read-only; play 2 is skipped until the container exists
+ansible-playbook media-lxc.yml                  # create + configure
+ansible-playbook media-lxc.yml --tags smoke     # only re-run the Docker / GPU smoke tests
+```
+
+What the container gets, and why:
+
+| Setting | Why |
+|---|---|
+| unprivileged, `nesting=1,keyctl=1` | needed for Docker inside an LXC without giving it host root |
+| `/mnt/media` bind-mounted at `/data` | one filesystem for `inbox/` and `media/` → imports are atomic moves; the disk stays mounted by the host |
+| GID idmap: container GID 2000 = host GID 2000 | files on the disk are group `media` (2000); the container sees the same number, so `2775` + group works without chown games. Other IDs use the normal `100000+` shift. Needs `root:2000:1` in the host's `/etc/subgid` (the role adds it) |
+| `dev0` = `/dev/dri/renderD128` (GID 993) | Quick Sync (VA-API) for Jellyfin; the GID is the host's `render` group |
+| `/dev/net/tun` | Tailscale inside the container (next PR) |
+| fixed MAC (encrypted var) + DHCP | the router reserves the address for the MAC (by hand, router is app-only); no IP is stored in the repo |
+| `backup=0` on the data mount | vzdump must not copy the media disk |
+
+How the second play finds the container: `proxmox_lxc` reads the container's
+current address with `pct exec` and adds host `media` to the in-memory
+inventory with `ProxyJump=pve`. The SSH key comes from
+`~/.ssh/homelab.pub` on the machine running Ansible.
+
+**AppArmor gate.** On Proxmox 9, Docker in an unprivileged LXC often fails with
+a runc/AppArmor error. The `docker_host` smoke test (`hello-world`, `vainfo`)
+fails the play on purpose if so. Only then set
+`proxmox_lxc_apparmor_unconfined: true` (this container only), re-run, restart
+the container (`pct reboot 200`, restarts only the container) and record it in
+`docs/`. The default stays secure.
+
+Limits: create-time options (cores, memory, mounts, features) are not
+re-applied to an existing container: use `pct set`, then update the defaults.
+Raw `lxc.*` lines are re-applied on every run, but a running container needs
+`pct reboot` to pick them up (the role says so and does not do it).
