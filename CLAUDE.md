@@ -11,7 +11,7 @@ Tailscale for remote access, restic backups. Target design:
 ## Layout
 | Path | Purpose | Milestone | Status |
 |---|---|---|---|
-| `ansible/` | Host + guest configuration (roles, playbooks, inventory) | M1 | empty |
+| `ansible/` | Host + guest configuration (roles, playbooks, inventory) | M1 | active (`media_disk`) |
 | `compose/` | One folder per Docker Compose stack | M3 | empty |
 | `tofu/` | OpenTofu for Proxmox VMs/LXCs | later | empty |
 | `exporter/` | Python Prometheus exporter | M5 | empty |
@@ -51,8 +51,18 @@ sops -d path/to/file.sops.yaml     # print decrypted (never redirect into the re
 The age private key lives at `~/.config/sops/age/keys.txt` (outside the repo,
 backed up in the password manager).
 
-TODO (M1): Ansible commands (`ansible-playbook -i ... site.yml --check --diff`),
-ansible-lint, yamllint, test VM workflow.
+```bash
+cd ansible                                   # ansible.cfg, inventory and collections live here
+ansible-galaxy collection install -r requirements.yml
+ansible pve -m ping
+ansible-playbook media-disk.yml --check --diff
+ansible-lint                                 # run from ansible/ (see ansible/README.md)
+```
+Disk roles are tested on a fake loop device only (`ansible/tests/`); a wipe of
+a real disk is run by the owner, never by Claude. Never address a disk as
+`/dev/sdX`, and always pass `-e media_disk_device=...` spelled exactly.
+
+TODO (M1): yamllint, test VM workflow.
 
 ## Workflow
 - **Plan before code**: each milestone starts in plan mode; the owner reviews
