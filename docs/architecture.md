@@ -12,7 +12,7 @@ flowchart TB
     subgraph host["Mini PC — Proxmox VE (Dell OptiPlex 5060 Micro, i5-8500T)"]
         direction TB
         ha["VM: Home Assistant OS<br/>Zigbee USB stick passed through"]
-        subgraph docker["Docker host (LXC or VM)"]
+        subgraph docker["Docker host (unprivileged LXC)"]
             direction LR
             jf["Jellyfin<br/>(iGPU transcode)"]
             abs["Audiobookshelf"]
@@ -40,6 +40,7 @@ flowchart TB
 | Used business mini PC (Dell OptiPlex 5060 Micro, i5-8500T) | Cheap, low power, Intel Quick Sync for hardware transcoding |
 | Proxmox VE as the base | Home Assistant OS needs its own VM; snapshots and backups of guests; keeps experiments away from the smart home |
 | Jellyfin (not Plex) | Fully open source; no paywall on remote streaming |
+| Docker host = unprivileged LXC (VMID 200), not a VM | Lighter (RAM matters next to the HAOS VM) and the iGPU is shared with the host instead of dedicated. Gate passed on Proxmox 9.3: Docker runs with AppArmor **on** (no `unconfined`). Trade-off: a kernel bug reaches the host, and the disk needs a GID idmap (see `ansible/README.md`) |
 | Tailscale, no port forwards | Remote access without exposing any service to the internet |
 | ext4 on a single USB disk first | Simple; mergerfs + SnapRAID when there is more than one disk |
 | Radarr / Sonarr rename and import media | Match against TMDB/TVDB and rename to one convention; no home-grown renamer |

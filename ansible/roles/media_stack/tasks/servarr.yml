@@ -1,0 +1,56 @@
+---
+# Shared by Radarr and Sonarr (same v3 API). Inputs: servarr_name, servarr_port,
+# servarr_api_key, servarr_config (endpoint -> wanted fields), servarr_root_folder.
+# Reads always run (also under --check); writes only when something differs.
+- name: Read the current settings of {{ servarr_name }}
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ servarr_port }}/api/v3/config/{{ item.key }}"
+    headers:
+      X-Api-Key: "{{ servarr_api_key }}"
+    return_content: true
+  register: media_stack_servarr_current
+  check_mode: false
+  changed_when: false
+  no_log: true
+  loop: "{{ servarr_config | dict2items }}"
+  loop_control:
+    label: "{{ servarr_name }} {{ item.key }}"
+
+- name: Write the settings that differ in {{ servarr_name }}
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ servarr_port }}/api/v3/config/{{ item.item.key }}/{{ item.json.id }}"
+    method: PUT
+    headers:
+      X-Api-Key: "{{ servarr_api_key }}"
+    body_format: json
+    body: "{{ item.json | combine(item.item.value) }}"
+    status_code: [200, 202]
+  no_log: true
+  when: (item.json | combine(item.item.value)) != item.json
+  loop: "{{ media_stack_servarr_current.results }}"
+  loop_control:
+    label: "{{ servarr_name }} {{ item.item.key }}"
+
+- name: Read the root folders of {{ servarr_name }}
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ servarr_port }}/api/v3/rootfolder"
+    headers:
+      X-Api-Key: "{{ servarr_api_key }}"
+    return_content: true
+  register: media_stack_servarr_roots
+  check_mode: false
+  changed_when: false
+  no_log: true
+
+- name: Add the root folder to {{ servarr_name }}
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ servarr_port }}/api/v3/rootfolder"
+    method: POST
+    headers:
+      X-Api-Key: "{{ servarr_api_key }}"
+    body_format: json
+    body:
+      path: "{{ servarr_root_folder }}"
+    status_code: [200, 201]
+  no_log: true
+  when: servarr_root_folder not in (media_stack_servarr_roots.json | map(attribute='path') | list)

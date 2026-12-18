@@ -1,0 +1,88 @@
+# Media stack: Jellyfin (plays), Radarr + Sonarr (import and rename).
+# Deployed by ansible/roles/media_stack into /srv/compose/media on the media
+# LXC. Paths below are INSIDE the LXC: /data is the media disk (host
+# /mnt/media), /srv/appdata is on the LXC's own SSD-backed disk.
+#
+# Image tags are pinned, never `latest`. Looked up on 2026-12-18:
+#   jellyfin  12.4.20261026-211555  (latest stable on Docker Hub, release v12.4)
+#   radarr    version-7.0.3.10918   (linuxserver.io, latest stable)
+#   sonarr    version-4.0.20.3014   (linuxserver.io, latest stable)
+# To update: look up the new tag, change it here, re-run the playbook.
+#
+# Secrets (.env, rendered by Ansible from sops, mode 0600): RADARR_API_KEY,
+# SONARR_API_KEY. Nothing is published to the internet; the ports are reachable
+# on the LAN and the tailnet only.
+name: media
+
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:12.4.20261026-211555
+    container_name: jellyfin
+    restart: unless-stopped
+    # mediasvc (UID 1100) with group media (GID 2000), same as Radarr/Sonarr.
+    user: "1100:2000"
+    group_add:
+      - "2100"   # media_render_gid (group_vars/all.yml): owns the render node
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128   # Intel Quick Sync (VAAPI/QSV)
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "8096:8096"
+    volumes:
+      - /srv/appdata/jellyfin/config:/config
+      - /srv/appdata/jellyfin/cache:/cache
+      - /data/media:/media:ro    # read-only: only Radarr/Sonarr write the library
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8096/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  radarr:
+    image: lscr.io/linuxserver/radarr:version-7.0.3.10918
+    container_name: radarr
+    restart: unless-stopped
+    environment:
+      PUID: "1100"
+      PGID: "2000"
+      UMASK: "002"      # new files 664, new dirs 775: group media can write
+      TZ: Europe/Sofia
+      # Fixed API key (from sops) so Ansible can configure Radarr over its API.
+      RADARR__AUTH__APIKEY: ${RADARR_API_KEY:?set in .env by Ansible}
+    ports:
+      - "7878:7878"
+    volumes:
+      - /srv/appdata/radarr:/config
+      # ONE mount for downloads, inbox and media: an import is an atomic move
+      # on one filesystem, never a copy.
+      - /data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:7878/ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:version-4.0.20.3014
+    container_name: sonarr
+    restart: unless-stopped
+    environment:
+      PUID: "1100"
+      PGID: "2000"
+      UMASK: "002"
+      TZ: Europe/Sofia
+      SONARR__AUTH__APIKEY: ${SONARR_API_KEY:?set in .env by Ansible}
+    ports:
+      - "8989:8989"
+    volumes:
+      - /srv/appdata/sonarr:/config
+      - /data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8989/ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s

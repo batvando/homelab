@@ -102,3 +102,23 @@ Limits: create-time options (cores, memory, mounts, features) are not
 re-applied to an existing container: use `pct set`, then update the defaults.
 Raw `lxc.*` lines are re-applied on every run, but a running container needs
 `pct reboot` to pick them up (the role says so and does not do it).
+
+## `media_stack` — Jellyfin, Radarr, Sonarr
+
+Part of `media-lxc.yml` (runs after `docker_host`). It copies
+`compose/media/compose.yaml` to `/srv/compose/media`, renders the `.env` from
+sops (mode 0600), runs `docker compose up -d`, waits for the three health
+endpoints and sets Radarr's and Sonarr's naming and root folder through their
+API (compares first, writes only what differs, so a second run is `changed=0`).
+
+Secrets: `host_vars/media/media_stack.sops.yaml` holds
+`media_stack_radarr_api_key` and `media_stack_sonarr_api_key` (random, made once
+with `openssl rand -hex 16`; Compose passes them in as `*__AUTH__APIKEY`).
+
+The role needs `media/movies` and `media/tv` on the disk. They are created by
+`media_disk` (the host's root is not root inside the LXC). On an already
+formatted disk, run `ansible-playbook media-disk.yml` once **without**
+`media_disk_wipe`: it only adds the folders and refuses to touch anything else.
+
+First-run steps that stay manual (users, library, Quick Sync toggle):
+[docs/media-stack.md](../docs/media-stack.md).
