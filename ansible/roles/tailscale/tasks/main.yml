@@ -135,3 +135,41 @@
         that: (tailscale_after.stdout | from_json).BackendState == 'Running'
         fail_msg: Tailscale is not Running after the join.
       when: not ansible_check_mode
+
+    # HTTPS name for Jellyfin. `tailscale serve --bg` keeps the setting in
+    # tailscaled's own state, so it survives restarts and reboots.
+    - name: Publish the web app over HTTPS on the tailnet (Tailscale Serve)
+      when: tailscale_serve_enabled | bool and not ansible_check_mode
+      block:
+        - name: Read the Serve configuration
+          ansible.builtin.command: tailscale serve status --json
+          register: tailscale_serve_status
+          changed_when: false
+
+        - name: Is the target already served?
+          ansible.builtin.set_fact:
+            tailscale_serve_done: >-
+              {{ tailscale_serve_target in
+                 (tailscale_serve_status.stdout | regex_findall('"Proxy":\s*"([^"]+)"')) }}
+
+        # Empty CertDomains = "HTTPS Certificates" is off in the admin console.
+        - name: HTTPS certificates are enabled for the tailnet
+          ansible.builtin.assert:
+            that: (tailscale_after.stdout | from_json).CertDomains | default([]) | length > 0
+            fail_msg: >-
+              HTTPS certificates are not enabled for this tailnet. Enable them once:
+              Tailscale admin console > DNS > HTTPS Certificates > Enable
+              (docs/network.md), then re-run.
+            quiet: true
+          when: not (tailscale_serve_done | bool)
+
+        - name: Serve the target on the tailnet
+          ansible.builtin.command:
+            argv:
+              - tailscale
+              - serve
+              - --bg
+              - "--https={{ tailscale_serve_https_port }}"
+              - "{{ tailscale_serve_target }}"
+          when: not (tailscale_serve_done | bool)
+          changed_when: true

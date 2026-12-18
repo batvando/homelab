@@ -14,8 +14,8 @@ USB disk ──ingest-from-usb.sh──▶ inbox/ ──Radarr/Sonarr (move + re
 | Sonarr | 8989 | same for series (TVDB) into `media/tv` |
 
 The ports are reachable on the home LAN and over Tailscale, nowhere else
-(no port forwards). Reaching Jellyfin from outside the house: see
-[network.md](network.md) (Tailscale).
+(no port forwards). Jellyfin also has an HTTPS name on the tailnet
+(`https://media.<tailnet>.ts.net`): see [network.md](network.md).
 
 ## Deploy
 
@@ -77,8 +77,9 @@ USB disk). Admin passwords go into the password manager.
    supports (H.264, HEVC; tone-mapping if HDR is used). Direct play does
    not prove it: force a transcode (lower the quality in a client) and check the
    ffmpeg log under Dashboard → Logs for `-hwaccel` and low CPU use.
-4. **Infuse:** add share → Jellyfin → address `http://media:8096` (the Tailscale
-   name, same at home and away), user and password.
+4. **Infuse:** add share → Jellyfin → address `https://media.<tailnet>.ts.net`
+   (Tailscale Serve, see [network.md](network.md); Tailscale must be connected),
+   user and password. At home without Tailscale: `http://<LXC LAN address>:8096`.
 
 ## Decisions and limits
 
