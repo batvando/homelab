@@ -29,9 +29,32 @@ Needs `host_vars/media/media_stack.sops.yaml` (API keys) and the folders
 `media/movies`, `media/tv` on the disk (see `ansible/README.md`).
 Updating an app = change the pinned tag in `compose.yaml`, re-run.
 
+## Send files from the Mac (Samba share `inbox`)
+
+The LXC shares **only** `inbox/`, with a login (user `ingest`). Files written
+through it belong to the same account as Radarr/Sonarr's files (group `media`,
+files 664, folders 2775), so the importers can move them. Finder's `._*`
+metadata is kept in extended attributes, not as extra files.
+
+1. **Get the password** (stored encrypted; this copies it to the clipboard
+   without printing it):
+
+   ```bash
+   cd ansible && sops -d --extract '["samba_ingest_password"]' host_vars/media/samba.sops.yaml | pbcopy
+   ```
+
+2. **Finder → Go → Connect to Server**: `smb://<LXC LAN address>/inbox` at home,
+   `smb://media/inbox` over Tailscale. User `ingest`, paste the password, tick
+   "Remember in Keychain".
+3. Copy the folder in (e.g. a season). Then import it with Radarr/Sonarr (below).
+
+Samba listens only on the LAN side and the tailnet (nothing is forwarded from
+the internet). SMB3 only, signing required, no guests. Rotate the password:
+`pdbedit -x ingest` in the container, change the sops file, re-run the playbook.
+
 ## Bring a movie in
 
-1. **Copy it into `inbox/`** (on the Proxmox host, USB disk plugged in; the disk
+1. **Copy it into `inbox/`** (from a USB disk: below; from the Mac: the share above) (on the Proxmox host, USB disk plugged in; the disk
    is mounted read-only and is never written to):
 
    ```bash
