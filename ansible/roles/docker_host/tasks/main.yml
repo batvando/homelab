@@ -93,7 +93,7 @@
     name: "{{ docker_host_media_group }}"
     gid: "{{ media_gid }}"
 
-- name: Group that owns the render node (same GID as on the host)
+- name: Group that owns the render node (container-side GID)
   ansible.builtin.group:
     name: "{{ docker_host_render_group }}"
     gid: "{{ media_render_gid }}"

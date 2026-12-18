@@ -1,0 +1,137 @@
+---
+# Tailscale inside the media LXC: the container becomes its own node on the
+# tailnet (name `media`). No subnet routes, no exit node, no Tailscale SSH,
+# nothing published to the internet. Needs /dev/net/tun in the container
+# (set by proxmox_lxc).
+- name: The TUN device is present
+  ansible.builtin.stat:
+    path: /dev/net/tun
+  register: tailscale_tun
+  failed_when: not (tailscale_tun.stat.exists and tailscale_tun.stat.ischr)
+
+- name: Packages for adding Tailscale's repository
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, gnupg, python3-debian]
+    update_cache: true
+    cache_valid_time: 3600
+
+# Download, then check the fingerprint BEFORE apt is told to trust the key.
+- name: Tailscale apt key, downloaded and checked
+  block:
+    - name: Download Tailscale's apt key
+      ansible.builtin.get_url:
+        url: "{{ tailscale_apt_key_url }}"
+        dest: "{{ tailscale_apt_key_path }}"
+        mode: "0644"
+
+    - name: Is there a key file to check?
+      ansible.builtin.stat:
+        path: "{{ tailscale_apt_key_path }}"
+      register: tailscale_key_stat
+
+    - name: Read the key fingerprint
+      ansible.builtin.command:
+        argv: [gpg, --show-keys, --with-colons, "{{ tailscale_apt_key_path }}"]
+      register: tailscale_key_info
+      changed_when: false
+      check_mode: false # read-only
+      when: tailscale_key_stat.stat.exists
+
+    - name: The key matches the pinned fingerprint
+      ansible.builtin.assert:
+        that: "('fpr:::::::::' ~ tailscale_apt_key_fingerprint ~ ':') in tailscale_key_info.stdout"
+        fail_msg: Tailscale apt key fingerprint changed. Not using it; check before updating tailscale_apt_key_fingerprint.
+      when: tailscale_key_stat.stat.exists
+  rescue:
+    - name: Remove the unchecked key
+      ansible.builtin.file:
+        path: "{{ tailscale_apt_key_path }}"
+        state: absent
+    - name: Stop
+      ansible.builtin.fail:
+        msg: Tailscale apt key could not be verified. The key file was removed.
+
+- name: Tailscale apt repository
+  ansible.builtin.deb822_repository:
+    name: tailscale
+    types: deb
+    uris: https://pkgs.tailscale.com/stable/debian
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: main
+    architectures: amd64
+    signed_by: "{{ tailscale_apt_key_path }}"
+
+# Under --check the repository file is not written on a first run, so apt
+# cannot find the package: skip the rest until the repo file exists.
+- name: Is the repository file in place?
+  ansible.builtin.stat:
+    path: /etc/apt/sources.list.d/tailscale.sources
+  register: tailscale_repo_stat
+
+- name: Install Tailscale and join the tailnet
+  when: not ansible_check_mode or tailscale_repo_stat.stat.exists
+  block:
+    - name: Tailscale package
+      ansible.builtin.apt:
+        name: tailscale
+        update_cache: true
+
+    - name: The tailscaled service is enabled and running
+      ansible.builtin.service:
+        name: tailscaled
+        enabled: true
+        state: started
+
+    # `tailscale status --json` reports BackendState: Running once logged in,
+    # NeedsLogin before the first join.
+    - name: Read the Tailscale state
+      ansible.builtin.command: tailscale status --json
+      register: tailscale_status
+      changed_when: false
+      failed_when: false
+      check_mode: false # read-only
+
+    - name: Work out whether the node is logged in
+      ansible.builtin.set_fact:
+        tailscale_running: >-
+          {{ tailscale_status.stdout.startswith('{')
+             and (tailscale_status.stdout | from_json).BackendState | default('') == 'Running' }}
+
+    - name: Not logged in and no auth key
+      ansible.builtin.fail:
+        msg: >-
+          The node is not on the tailnet and tailscale_auth_key is not set. Create a
+          one-use auth key (docs/network.md) and store it with
+          `sops host_vars/media/tailscale.sops.yaml`.
+      when:
+        - not (tailscale_running | bool)
+        - tailscale_auth_key is not defined
+        - not ansible_check_mode
+
+    # no_log: the auth key is a secret and this output can end up in public logs.
+    - name: Join the tailnet
+      ansible.builtin.command:
+        argv:
+          - tailscale
+          - up
+          - "--authkey={{ tailscale_auth_key }}"
+          - "--hostname={{ tailscale_hostname }}"
+          - "--accept-dns={{ tailscale_accept_dns | bool | lower }}"
+      when:
+        - not (tailscale_running | bool)
+        - tailscale_auth_key is defined
+      changed_when: true
+      no_log: true
+
+    - name: Check that the node is on the tailnet
+      ansible.builtin.command: tailscale status --json
+      register: tailscale_after
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode
+
+    - name: The node is Running
+      ansible.builtin.assert:
+        that: (tailscale_after.stdout | from_json).BackendState == 'Running'
+        fail_msg: Tailscale is not Running after the join.
+      when: not ansible_check_mode
