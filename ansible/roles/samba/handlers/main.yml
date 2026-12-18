@@ -1,0 +1,6 @@
+---
+- name: Restart Samba
+  ansible.builtin.service:
+    name: smbd
+    state: restarted
+  when: not ansible_check_mode   # not installed yet on a first --check

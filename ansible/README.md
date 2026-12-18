@@ -131,3 +131,12 @@ formatted disk, run `ansible-playbook media-disk.yml` once **without**
 
 First-run steps that stay manual (users, library, Quick Sync toggle):
 [docs/media-stack.md](../docs/media-stack.md).
+
+## `samba` — the `inbox` share
+
+Part of `media-lxc.yml`. Installs Samba in the LXC (no recommends: no AD
+controller, no winbind) and shares `/data/inbox` as `inbox` for the login
+`ingest` (password in `host_vars/media/samba.sops.yaml`, set once). Writes land
+as `mediasvc:media`, files 664 / folders 2775. Interfaces: LAN and `tailscale0`
+only; SMB3, signing mandatory, no NetBIOS. How to connect from the Mac:
+[docs/media-stack.md](../docs/media-stack.md).

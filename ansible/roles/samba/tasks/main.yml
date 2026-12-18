@@ -1,0 +1,75 @@
+---
+- name: Check the password is there
+  ansible.builtin.assert:
+    that: samba_ingest_password is defined
+    fail_msg: >-
+      samba_ingest_password is missing. It lives in
+      ansible/host_vars/media/samba.sops.yaml (see docs/media-stack.md).
+    quiet: true
+  no_log: true
+
+- name: Samba package
+  ansible.builtin.apt:
+    name: samba
+    update_cache: true
+    install_recommends: false   # no AD domain controller bits, no winbind
+
+- name: Unix account behind the Samba login (no shell, no home)
+  ansible.builtin.user:
+    name: "{{ samba_user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: The share folder exists
+  ansible.builtin.stat:
+    path: "{{ samba_share_path }}"
+  register: samba_share_stat
+
+- name: The share folder was made by media_disk
+  ansible.builtin.assert:
+    that: samba_share_stat.stat.exists and samba_share_stat.stat.isdir
+    fail_msg: "{{ samba_share_path }} is missing (made by roles/media_disk on the host)."
+    quiet: true
+
+- name: Samba configuration
+  ansible.builtin.template:
+    src: smb.conf.j2
+    dest: /etc/samba/smb.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: testparm -s %s
+  notify: Restart Samba
+
+- name: The Samba server runs and starts at boot
+  ansible.builtin.service:
+    name: smbd
+    enabled: true
+    state: started
+  when: not ansible_check_mode   # under --check the package is not installed on a first run
+
+# NetBIOS name service is not used (disable netbios = yes).
+- name: The NetBIOS service (nmbd) is off
+  ansible.builtin.service:
+    name: nmbd
+    enabled: false
+    state: stopped
+  when: not ansible_check_mode
+
+- name: List the Samba users
+  ansible.builtin.command: pdbedit --list
+  register: samba_users
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# Set once. To change the password later: `pdbedit -x ingest` in the container,
+# change the sops file, re-run.
+- name: Set the Samba password (first time only)
+  ansible.builtin.command:
+    argv: [smbpasswd, -a, -s, "{{ samba_user }}"]
+    stdin: "{{ samba_ingest_password }}\n{{ samba_ingest_password }}\n"
+  when: samba_users.stdout_lines | select('match', '^' ~ samba_user ~ ':') | list | length == 0
+  changed_when: true
+  no_log: true

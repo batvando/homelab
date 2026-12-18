@@ -1,0 +1,16 @@
+samba_ingest_password: ENC[AES256_GCM,data:1XO8dj1E+M1os5ZRgH0IWzo5LHfJF1oAGLriavi8PEiI8VfVo0blKWoi1+mwIZcw,iv:bI1ysACEQF8/vR/boacFyxVg6Cnam3W0ToZizSjNgbw=,tag:va9Jj1O3r5l0SE0TzC7HLA==,type:str]
+sops:
+    age:
+        - enc: |
+            -----BEGIN AGE ENCRYPTED FILE-----
+            YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBNYTJDVHZVRXUraXlUT2Ro
+            TVpRN3NHdDlsbEphVmhVUkFpRmJ2MHZxLzBzCkJpM3lTeHpYcFJFNDhTU1Z0M2xr
+            NkEvRTNoRXZtbnI2Nm5kYnltM0F2MkUKLS0tIGo1SlZsMUJMNnJOcUZ1b3RsRHJG
+            T0tyUEV1YVhCYXo0YTJXSGNCZTJ5RDAKu/ntKRnUiXrvgEmi7kKirezTJernOlal
+            54Fa14yyfDpixXcT8p6Z4aYbr8VKt5WmKAhzjhYDoIDd8DqPmZGJjw==
+            -----END AGE ENCRYPTED FILE-----
+          recipient: age17q89cnkrvzg4vhc5nhaxf7r9652y9xvzm8tzzjnwy9q9054vfdesajxx7q
+    lastmodified: "2026-12-18T12:44:11Z"
+    mac: ENC[AES256_GCM,data:XTEhOSrxBlilkjIJNr10rE1Xq0vN8aWL5VOJ91rhp7rlpSXBdJnDQzIkXu3M3dRIvYREv2MutUYlOlm1v1wkVi/wMW2QsO5YsggJLL4l7I/SEVWNKu22vf2hhor4dq4bIgbkv15MDy6RfuTcGp+1RPMBUJLO56Ux8EgMV73lEvk=,iv:ocksSkRzHT37yYC+Kodt8zeelIUmoBR3jasm5mEZ7ds=,tag:xtA7bnx56H00MDXjsmwNUQ==,type:str]
+    unencrypted_suffix: _unencrypted
+    version: 3.13.3

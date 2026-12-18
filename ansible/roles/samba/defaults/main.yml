@@ -1,0 +1,23 @@
+---
+# media_gid comes from group_vars/all.yml. The password comes from
+# host_vars/media/samba.sops.yaml (samba_ingest_password).
+
+# The only share: where unprepared files go. Radarr/Sonarr import from there.
+samba_share_name: inbox
+samba_share_path: /data/inbox
+
+# Samba login (also a locked-down Unix account: no shell, no home).
+samba_user: ingest
+
+# Everything written through the share belongs to the same account and group as
+# the files Radarr/Sonarr create (roles/docker_host: UID 1100, group media 2000),
+# so the importers can move and delete them.
+samba_force_user: mediasvc
+samba_force_group: media
+
+# Samba listens only on these interfaces: the LAN side and the tailnet.
+# Nothing is forwarded from outside the house.
+samba_interfaces:
+  - lo
+  - eth0
+  - tailscale0
