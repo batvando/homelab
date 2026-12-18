@@ -46,7 +46,7 @@ Grafana · sops + age · GitHub Actions.
 | Path | Contents |
 |---|---|
 | `ansible/` | Host and guest configuration (M1+) |
-| `compose/` | One folder per Docker Compose stack (M3+) |
+| `compose/` | One folder per Docker Compose stack (`media/` is first) |
 | `tofu/` | OpenTofu: Proxmox VMs / LXCs (later) |
 | `exporter/` | Python Prometheus exporter (M5) |
 | `docs/` | Architecture, decisions, write-ups |

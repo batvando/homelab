@@ -21,6 +21,9 @@ media_disk_dirs:
   - downloads
   - inbox
   - media
+  # The library roots Radarr/Sonarr import into (roles/media_stack needs them).
+  - media/movies
+  - media/tv
 media_disk_dir_mode: "2775"
 
 # Partition 1 of the device. Linux names it differently per device type:

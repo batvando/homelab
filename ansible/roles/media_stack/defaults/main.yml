@@ -1,0 +1,46 @@
+---
+# media_gid comes from group_vars/all.yml; the API keys come from
+# host_vars/media/media_stack.sops.yaml (media_stack_radarr_api_key,
+# media_stack_sonarr_api_key).
+
+# Same account as roles/docker_host: UID 1100, primary group media (GID 2000).
+media_stack_user: mediasvc
+media_stack_group: media
+
+media_stack_compose_src: "{{ playbook_dir }}/../compose/media/compose.yaml"
+media_stack_compose_dir: /srv/compose/media
+media_stack_appdata_dir: /srv/appdata
+
+# Ports published by the compose file (checked from inside the LXC).
+media_stack_jellyfin_port: 8096
+media_stack_radarr_port: 7878
+media_stack_sonarr_port: 8989
+
+# Library roots INSIDE the LXC (/data = host /mnt/media).
+media_stack_movies_root: /data/media/movies
+media_stack_tv_root: /data/media/tv
+
+# Settings applied through each app's API. Keys are the app's own JSON field
+# names; only these keys are compared and changed, everything else is kept.
+# Naming follows docs/architecture.md (Jellyfin's convention, provider id in
+# brackets so matching is exact).
+media_stack_radarr_config:
+  naming:
+    renameMovies: true
+    replaceIllegalCharacters: true
+    standardMovieFormat: "{Movie CleanTitle} ({Release Year}) [tmdbid-{TmdbId}]"
+    movieFolderFormat: "{Movie CleanTitle} ({Release Year}) [tmdbid-{TmdbId}]"
+  mediamanagement:
+    deleteEmptyFolders: true
+
+media_stack_sonarr_config:
+  naming:
+    renameEpisodes: true
+    replaceIllegalCharacters: true
+    seriesFolderFormat: "{Series TitleYear} [tvdbid-{TvdbId}]"
+    seasonFolderFormat: "Season {season:00}"
+    standardEpisodeFormat: "{Series TitleYear} - S{season:00}E{episode:00} - {Episode CleanTitle}"
+    dailyEpisodeFormat: "{Series TitleYear} - {Air-Date} - {Episode CleanTitle}"
+    animeEpisodeFormat: "{Series TitleYear} - S{season:00}E{episode:00} - {Episode CleanTitle}"
+  mediamanagement:
+    deleteEmptyFolders: true
