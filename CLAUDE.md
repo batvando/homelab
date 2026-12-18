@@ -11,8 +11,9 @@ Tailscale for remote access, restic backups. Target design:
 ## Layout
 | Path | Purpose | Milestone | Status |
 |---|---|---|---|
-| `ansible/` | Host + guest configuration (roles, playbooks, inventory) | M1 | active (`media_disk`, `proxmox_lxc`, `docker_host`) |
-| `compose/` | One folder per Docker Compose stack | M3 | empty |
+| `ansible/` | Host + guest configuration (roles, playbooks, inventory) | M1 | active (`media_disk`, `proxmox_lxc`, `docker_host`, `media_stack`) |
+| `compose/` | One folder per Docker Compose stack (`media/`: Jellyfin, Radarr, Sonarr) | M3 | active |
+| `scripts/` | Bash helpers (`proxmox/`, `media/ingest-from-usb.sh`, sops check) | all | active |
 | `tofu/` | OpenTofu for Proxmox VMs/LXCs | later | empty |
 | `exporter/` | Python Prometheus exporter | M5 | empty |
 | `docs/` | Architecture, decisions, write-ups (MkDocs later) | all | active |

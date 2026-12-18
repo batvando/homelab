@@ -1,0 +1,127 @@
+---
+- name: Check the secrets and the Docker host are in place
+  ansible.builtin.assert:
+    that:
+      - media_stack_radarr_api_key is defined
+      - media_stack_sonarr_api_key is defined
+    fail_msg: >-
+      media_stack_radarr_api_key / media_stack_sonarr_api_key are missing.
+      They live in ansible/host_vars/media/media_stack.sops.yaml (see
+      docs/media-stack.md).
+    quiet: true
+  no_log: true
+
+- name: Folders for the compose project and the app data
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default(media_stack_user) }}"
+    group: "{{ item.group | default(media_stack_group) }}"
+    mode: "{{ item.mode | default('0750') }}"
+  loop:
+    - { path: /srv/compose, owner: root, group: root, mode: "0755" }
+    - { path: "{{ media_stack_compose_dir }}", owner: root, group: root, mode: "0755" }
+    - { path: "{{ media_stack_appdata_dir }}", owner: root, group: root, mode: "0755" }
+    - { path: "{{ media_stack_appdata_dir }}/jellyfin" }
+    - { path: "{{ media_stack_appdata_dir }}/jellyfin/config" }
+    - { path: "{{ media_stack_appdata_dir }}/jellyfin/cache" }
+    - { path: "{{ media_stack_appdata_dir }}/radarr" }
+    - { path: "{{ media_stack_appdata_dir }}/sonarr" }
+  loop_control:
+    label: "{{ item.path }}"
+
+# The library roots are made on the host by roles/media_disk (root:media,
+# 2775); inside the LXC host-root is not root, so they cannot be made here.
+- name: Look for the library roots
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  register: media_stack_roots
+  loop:
+    - "{{ media_stack_movies_root }}"
+    - "{{ media_stack_tv_root }}"
+
+- name: The library roots exist (made by media_disk on the host)
+  ansible.builtin.assert:
+    that: item.stat.exists and item.stat.isdir
+    fail_msg: >-
+      {{ item.item }} is missing. Run ansible-playbook media-disk.yml once
+      on the host (without media_disk_wipe): it only adds the folders.
+    quiet: true
+  loop: "{{ media_stack_roots.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Compose file (from the repo)
+  ansible.builtin.copy:
+    src: "{{ media_stack_compose_src }}"
+    dest: "{{ media_stack_compose_dir }}/compose.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Secrets file for compose (.env, root only)
+  ansible.builtin.copy:
+    dest: "{{ media_stack_compose_dir }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+    content: |
+      RADARR_API_KEY={{ media_stack_radarr_api_key }}
+      SONARR_API_KEY={{ media_stack_sonarr_api_key }}
+  no_log: true
+
+# Under --check the files above are not written, so compose cannot parse them
+# and the apps may not run yet: stop here (the file diffs above are the check).
+- name: Check mode stops before the stack is started
+  ansible.builtin.meta: end_role
+  when: ansible_check_mode
+
+- name: The compose file parses with the .env
+  ansible.builtin.command: docker compose config --quiet
+  args:
+    chdir: "{{ media_stack_compose_dir }}"
+  register: media_stack_config_check
+  changed_when: false
+  check_mode: false
+  no_log: true   # an error message could echo the .env values
+
+- name: Start the stack
+  community.docker.docker_compose_v2:
+    project_src: "{{ media_stack_compose_dir }}"
+    pull: missing
+    state: present
+  register: media_stack_up
+
+- name: Wait until the apps answer (inside the LXC)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ item.port }}{{ item.path }}"
+    status_code: 200
+  register: media_stack_health
+  until: media_stack_health.status == 200
+  retries: 30
+  delay: 5
+  changed_when: false
+  loop:
+    - { name: jellyfin, port: "{{ media_stack_jellyfin_port }}", path: /health }
+    - { name: radarr, port: "{{ media_stack_radarr_port }}", path: /ping }
+    - { name: sonarr, port: "{{ media_stack_sonarr_port }}", path: /ping }
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Configure Radarr (naming, root folder)
+  ansible.builtin.include_tasks: servarr.yml
+  vars:
+    servarr_name: radarr
+    servarr_port: "{{ media_stack_radarr_port }}"
+    servarr_api_key: "{{ media_stack_radarr_api_key }}"
+    servarr_config: "{{ media_stack_radarr_config }}"
+    servarr_root_folder: "{{ media_stack_movies_root }}"
+
+- name: Configure Sonarr (naming, root folder)
+  ansible.builtin.include_tasks: servarr.yml
+  vars:
+    servarr_name: sonarr
+    servarr_port: "{{ media_stack_sonarr_port }}"
+    servarr_api_key: "{{ media_stack_sonarr_api_key }}"
+    servarr_config: "{{ media_stack_sonarr_config }}"
+    servarr_root_folder: "{{ media_stack_tv_root }}"

@@ -112,3 +112,22 @@ pin only catches a later change) and joins the node as `media`
 (`host_vars/media/tailscale.sops.yaml`, used with `no_log`) and is only needed
 for the first join. Steps, including the manual ones (create the key, disable
 node-key expiry), are in [docs/network.md](../docs/network.md).
+## `media_stack` — Jellyfin, Radarr, Sonarr
+
+Part of `media-lxc.yml` (runs after `docker_host`). It copies
+`compose/media/compose.yaml` to `/srv/compose/media`, renders the `.env` from
+sops (mode 0600), runs `docker compose up -d`, waits for the three health
+endpoints and sets Radarr's and Sonarr's naming and root folder through their
+API (compares first, writes only what differs, so a second run is `changed=0`).
+
+Secrets: `host_vars/media/media_stack.sops.yaml` holds
+`media_stack_radarr_api_key` and `media_stack_sonarr_api_key` (random, made once
+with `openssl rand -hex 16`; Compose passes them in as `*__AUTH__APIKEY`).
+
+The role needs `media/movies` and `media/tv` on the disk. They are created by
+`media_disk` (the host's root is not root inside the LXC). On an already
+formatted disk, run `ansible-playbook media-disk.yml` once **without**
+`media_disk_wipe`: it only adds the folders and refuses to touch anything else.
+
+First-run steps that stay manual (users, library, Quick Sync toggle):
+[docs/media-stack.md](../docs/media-stack.md).
