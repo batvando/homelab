@@ -1,10 +1,11 @@
-# Media stack: Jellyfin, Radarr, Sonarr
+# Media stack: Jellyfin, Radarr, Sonarr, qBittorrent
 
 Runs in the Docker LXC (`ansible/media-lxc.yml`, stack in
 `compose/media/compose.yaml`). Design: [architecture.md](architecture.md).
 
 ```
 USB disk ──ingest-from-usb.sh──▶ inbox/ ──Radarr/Sonarr (move + rename)──▶ media/ ──▶ Jellyfin (read-only) ──▶ Infuse
+magnet ──qBittorrent──▶ downloads/ ──Radarr/Sonarr (automatic)──▶ media/
 ```
 
 | App | Port | Role |
@@ -12,9 +13,11 @@ USB disk ──ingest-from-usb.sh──▶ inbox/ ──Radarr/Sonarr (move + re
 | Jellyfin | 8096 | plays; metadata from TMDB; hardware transcoding (Quick Sync) |
 | Radarr | 7878 | matches movies on TMDB, renames, moves into `media/movies` |
 | Sonarr | 8989 | same for series (TVDB) into `media/tv` |
+| qBittorrent | 8080, tailnet only | downloads into `downloads/`; Radarr/Sonarr import from there |
 
 The ports are reachable on the home LAN and over Tailscale, nowhere else
-(no port forwards). Jellyfin also has an HTTPS name on the tailnet
+(no port forwards). qBittorrent is not reachable on the LAN: Docker publishes it
+on the container host's `127.0.0.1` and Tailscale Serve puts it on the tailnet. Jellyfin also has an HTTPS name on the tailnet
 (`https://media.<tailnet>.ts.net`): see [network.md](network.md).
 
 ## Deploy
@@ -25,8 +28,8 @@ ansible-playbook media-lxc.yml --check --diff
 ansible-playbook media-lxc.yml
 ```
 
-Needs `host_vars/media/media_stack.sops.yaml` (API keys) and the folders
-`media/movies`, `media/tv` on the disk (see `ansible/README.md`).
+Needs `host_vars/media/media_stack.sops.yaml` (API keys, qBittorrent password) and
+the folders under `media/` and `downloads/` on the disk (see `ansible/README.md`).
 Updating an app = change the pinned tag in `compose.yaml`, re-run.
 
 ## Send files from the Mac (Samba share `inbox`)
@@ -82,6 +85,59 @@ the internet). SMB3 only, signing required, no guests. Rotate the password:
 
 Series: same flow with Sonarr (`/data/inbox`, import, Move). **Sonarr is
 deployed and configured, but not yet proven with a real show.**
+
+## Download with qBittorrent
+
+1. **Radarr/Sonarr:** add the title first. Without it there is nothing to match.
+2. **qBittorrent** (`https://media.<tailnet>.ts.net:8080`, user `admin`): add the
+   magnet and pick the **category**: `radarr` for a movie, `tv-sonarr` for a series.
+   The category decides the folder and which app imports it. A torrent without
+   one lands in `downloads/` and is ignored; set the category later and it moves.
+3. Wait. When the download finishes, the app imports, renames and brings `.srt` files along.
+4. **Not imported?** Radarr/Sonarr → Activity → Queue shows why, usually *title
+   mismatch*. Use Manual Import there and pick the title. Nothing is deleted
+   while it waits.
+
+Get the password: `cd ansible && sops -d --extract '["media_stack_qbittorrent_password"]' host_vars/media/media_stack.sops.yaml | pbcopy`
+
+### Seeding
+
+Two values in `ansible/roles/media_stack/defaults/main.yml`; re-run the playbook
+after a change:
+
+| Mode | `seed_ratio` | `seed_minutes` | After the download |
+|---|---|---|---|
+| **No seeding (now)** | `0` | `-1` | torrent stops, file is **moved** to `media/`, torrent is removed |
+| Seed, then clean up | `1.0` | `10080` (7 days) | file is **hardlinked**; at the first limit the torrent and its `downloads/` name go, the film stays |
+| Seed forever | `-1` | `-1` | file is **hardlinked**; torrents are removed by hand |
+
+(Full names: `media_stack_qbittorrent_seed_ratio`, `media_stack_qbittorrent_seed_minutes`.)
+qBittorrent only ever *stops* a torrent. Radarr/Sonarr remove it, and only after
+a successful import. The new limits also apply to torrents already there.
+
+A hardlink is a second name for the same data: no extra space, and each name
+survives the deletion of the other. It works only inside one mount, which is why
+all three apps mount the whole disk as `/data`. While a torrent seeds, never use
+Manual Import with *Move* on `downloads/`: it takes the file away from the torrent.
+
+### Limits
+
+- **No VPN:** every peer in a swarm sees the home IP address, also without seeding
+  (BitTorrent uploads while it downloads).
+- No incoming connections (no port forward, UPnP off), so fewer peers.
+- Upload is capped at 5 MiB/s so it does not slow the home line down.
+
+### Rotate the qBittorrent API key
+
+Ansible writes the key only when qBittorrent has no configuration yet.
+
+1. In the LXC: `docker stop qbittorrent`, then delete
+   `/srv/appdata/qbittorrent/qBittorrent/qBittorrent.conf`. Torrents and
+   categories live in other files and are kept.
+2. Radarr and Sonarr → Settings → Download Clients: delete qBittorrent.
+3. Change `media_stack_qbittorrent_api_key` in sops (`qbt_` + 28 letters/digits), re-run the playbook.
+
+The password is simpler: change it in sops and re-run.
 
 ## First run by hand (state that lives in the apps)
 

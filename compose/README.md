@@ -6,6 +6,6 @@ renders the `.env` on the server (mode 0600).
 
 | Stack | What | Deployed by | Docs |
 |---|---|---|---|
-| `media/` | Jellyfin, Radarr, Sonarr | `ansible/roles/media_stack` | [docs/media-stack.md](../docs/media-stack.md) |
+| `media/` | Jellyfin, Radarr, Sonarr, qBittorrent | `ansible/roles/media_stack` | [docs/media-stack.md](../docs/media-stack.md) |
 
 Image tags are pinned (dated comment in each file). Never use `latest`.

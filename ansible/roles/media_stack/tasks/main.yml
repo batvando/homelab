@@ -4,8 +4,12 @@
     that:
       - media_stack_radarr_api_key is defined
       - media_stack_sonarr_api_key is defined
+      - media_stack_qbittorrent_api_key is defined
+      # The only format qBittorrent accepts; it ignores any other key.
+      - media_stack_qbittorrent_api_key is match('^qbt_[A-Za-z0-9]{28}$')
+      - media_stack_qbittorrent_password is defined
     fail_msg: >-
-      media_stack_radarr_api_key / media_stack_sonarr_api_key are missing.
+      An API key or the qBittorrent password is missing or malformed.
       They live in ansible/host_vars/media/media_stack.sops.yaml (see
       docs/media-stack.md).
     quiet: true
@@ -27,20 +31,25 @@
     - { path: "{{ media_stack_appdata_dir }}/jellyfin/cache" }
     - { path: "{{ media_stack_appdata_dir }}/radarr" }
     - { path: "{{ media_stack_appdata_dir }}/sonarr" }
+    - { path: "{{ media_stack_appdata_dir }}/qbittorrent" }
+    - { path: "{{ media_stack_appdata_dir }}/qbittorrent/qBittorrent" }
   loop_control:
     label: "{{ item.path }}"
 
-# The library roots are made on the host by roles/media_disk (root:media,
+# The library roots and download folders are made on the host by roles/media_disk (root:media,
 # 2775); inside the LXC host-root is not root, so they cannot be made here.
-- name: Look for the library roots
+- name: Look for the library roots and download folders
   ansible.builtin.stat:
     path: "{{ item }}"
   register: media_stack_roots
   loop:
     - "{{ media_stack_movies_root }}"
     - "{{ media_stack_tv_root }}"
+    - "{{ media_stack_downloads_root }}/incomplete"
+    - "{{ media_stack_downloads_root }}/movies"
+    - "{{ media_stack_downloads_root }}/tv"
 
-- name: The library roots exist (made by media_disk on the host)
+- name: The folders exist (made by media_disk on the host)
   ansible.builtin.assert:
     that: item.stat.exists and item.stat.isdir
     fail_msg: >-
@@ -68,6 +77,19 @@
     content: |
       RADARR_API_KEY={{ media_stack_radarr_api_key }}
       SONARR_API_KEY={{ media_stack_sonarr_api_key }}
+  no_log: true
+
+# Only the first start needs this file: it gives qBittorrent the API key that
+# everything below uses. Afterwards qBittorrent owns and rewrites it, so it is
+# never overwritten (force: false).
+- name: First configuration of qBittorrent (only if there is none)
+  ansible.builtin.template:
+    src: qBittorrent.conf.j2
+    dest: "{{ media_stack_appdata_dir }}/qbittorrent/qBittorrent/qBittorrent.conf"
+    owner: "{{ media_stack_user }}"
+    group: "{{ media_stack_group }}"
+    mode: "0600"
+    force: false
   no_log: true
 
 # Under --check the files above are not written, so compose cannot parse them
@@ -105,6 +127,7 @@
     - { name: jellyfin, port: "{{ media_stack_jellyfin_port }}", path: /health }
     - { name: radarr, port: "{{ media_stack_radarr_port }}", path: /ping }
     - { name: sonarr, port: "{{ media_stack_sonarr_port }}", path: /ping }
+    - { name: qbittorrent, port: "{{ media_stack_qbittorrent_port }}", path: / }
   loop_control:
     label: "{{ item.name }}"
 
@@ -125,3 +148,26 @@
     servarr_api_key: "{{ media_stack_sonarr_api_key }}"
     servarr_config: "{{ media_stack_sonarr_config }}"
     servarr_root_folder: "{{ media_stack_tv_root }}"
+
+# After Radarr/Sonarr's own settings: saving a download client there makes the
+# app test the connection, so qBittorrent must be ready first.
+- name: Configure qBittorrent (preferences, categories, password)
+  ansible.builtin.include_tasks: qbittorrent.yml
+
+- name: Connect Radarr to qBittorrent
+  ansible.builtin.include_tasks: download_client.yml
+  vars:
+    servarr_name: radarr
+    servarr_port: "{{ media_stack_radarr_port }}"
+    servarr_api_key: "{{ media_stack_radarr_api_key }}"
+    servarr_category_field: movieCategory
+    servarr_category: radarr
+
+- name: Connect Sonarr to qBittorrent
+  ansible.builtin.include_tasks: download_client.yml
+  vars:
+    servarr_name: sonarr
+    servarr_port: "{{ media_stack_sonarr_port }}"
+    servarr_api_key: "{{ media_stack_sonarr_api_key }}"
+    servarr_category_field: tvCategory
+    servarr_category: tv-sonarr

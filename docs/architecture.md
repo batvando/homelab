@@ -17,6 +17,7 @@ flowchart TB
             jf["Jellyfin<br/>(iGPU transcode)"]
             abs["Audiobookshelf"]
             arr["Radarr · Sonarr<br/>(import + rename)"]
+            qbt["qBittorrent<br/>(tailnet only)"]
             smb["Samba share"]
             mon["Prometheus · Grafana<br/>· exporters"]
         end
@@ -29,7 +30,8 @@ flowchart TB
     clients -- home LAN --> host
     clients -. away .-> ts -.-> host
     docker --- disk
-    arr -- "inbox → media<br/>(atomic move)" --> jf
+    qbt -- downloads --> arr
+    arr -- "inbox, downloads → media<br/>(move or hardlink)" --> jf
     restic --> cloud
 ```
 
@@ -68,5 +70,6 @@ media/
 ```
 
 Nothing is written into `media/` by hand: new files land in `inbox/` (or
-`downloads/`), and Radarr/Sonarr rename and move them. Infuse connects to
+`downloads/`, from qBittorrent), and Radarr/Sonarr rename and move them, or hardlink
+them while a torrent still seeds. Infuse connects to
 Jellyfin directly, so Jellyfin's metadata is the single source of truth.

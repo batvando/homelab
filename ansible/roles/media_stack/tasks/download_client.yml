@@ -1,0 +1,65 @@
+---
+# Adds qBittorrent as the download client of Radarr or Sonarr (same v3 API).
+# Inputs: servarr_name, servarr_port, servarr_api_key, servarr_category_field,
+# servarr_category. The app tests the connection when it saves, so a wrong key
+# or host fails here.
+- name: Read the download clients of {{ servarr_name }}
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ servarr_port }}/api/v3/downloadclient"
+    headers:
+      X-Api-Key: "{{ servarr_api_key }}"
+    return_content: true
+  register: media_stack_clients
+  changed_when: false
+  no_log: true
+
+# removeCompletedDownloads removes a torrent only when it was imported AND has
+# stopped at its seeding limit. The app only moves files (instead of
+# hardlinking) under the same condition.
+- name: Work out the wanted and the current client of {{ servarr_name }}
+  ansible.builtin.set_fact:
+    media_stack_client_wanted:
+      enable: true
+      removeCompletedDownloads: true
+      removeFailedDownloads: false
+    media_stack_client_wanted_fields: >-
+      {{ {'host': 'qbittorrent', 'port': 8080, 'useSsl': false}
+         | combine({servarr_category_field: servarr_category}) }}
+    media_stack_client_current: >-
+      {{ media_stack_clients.json | selectattr('implementation', 'equalto', 'QBittorrent')
+         | first | default({}) }}
+  no_log: true
+
+# Empty fields come back without a `value` key, which items2dict cannot read.
+- name: Work out the current fields of {{ servarr_name }}
+  ansible.builtin.set_fact:
+    media_stack_client_current_fields: >-
+      {{ media_stack_client_current.fields | default([]) | selectattr('value', 'defined')
+         | items2dict(key_name='name', value_name='value') }}
+  no_log: true
+
+# The API key comes back masked, so it is not part of the comparison.
+- name: Add or correct qBittorrent in {{ servarr_name }}
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ servarr_port }}/api/v3/downloadclient\
+      {{ '/' ~ media_stack_client_current.id if media_stack_client_current else '' }}"
+    method: "{{ 'PUT' if media_stack_client_current else 'POST' }}"
+    headers:
+      X-Api-Key: "{{ servarr_api_key }}"
+    body_format: json
+    body: >-
+      {{ {'name': 'qBittorrent', 'implementation': 'QBittorrent',
+          'configContract': 'QBittorrentSettings', 'protocol': 'torrent',
+          'priority': 1, 'tags': []}
+         | combine(media_stack_client_current, media_stack_client_wanted,
+                   {'fields': media_stack_client_wanted_fields
+                      | combine({'apiKey': media_stack_qbittorrent_api_key})
+                      | dict2items(key_name='name', value_name='value')}) }}
+    status_code: [200, 201, 202]
+  changed_when: true
+  no_log: true
+  when: >-
+    not media_stack_client_current
+    or media_stack_client_current | combine(media_stack_client_wanted) != media_stack_client_current
+    or media_stack_client_current_fields | combine(media_stack_client_wanted_fields)
+       != media_stack_client_current_fields

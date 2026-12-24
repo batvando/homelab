@@ -24,6 +24,10 @@ media_disk_dirs:
   # The library roots Radarr/Sonarr import into (roles/media_stack needs them).
   - media/movies
   - media/tv
+  # qBittorrent: unfinished files, then one folder per category.
+  - downloads/incomplete
+  - downloads/movies
+  - downloads/tv
 media_disk_dir_mode: "2775"
 
 # Partition 1 of the device. Linux names it differently per device type:

@@ -112,19 +112,25 @@ pin only catches a later change) and joins the node as `media`
 (`host_vars/media/tailscale.sops.yaml`, used with `no_log`) and is only needed
 for the first join. Steps, including the manual ones (create the key, disable
 node-key expiry), are in [docs/network.md](../docs/network.md).
-## `media_stack` — Jellyfin, Radarr, Sonarr
+
+## `media_stack` — Jellyfin, Radarr, Sonarr, qBittorrent
 
 Part of `media-lxc.yml` (runs after `docker_host`). It copies
 `compose/media/compose.yaml` to `/srv/compose/media`, renders the `.env` from
-sops (mode 0600), runs `docker compose up -d`, waits for the three health
+sops (mode 0600), runs `docker compose up -d`, waits for the four health
 endpoints and sets Radarr's and Sonarr's naming and root folder through their
 API (compares first, writes only what differs, so a second run is `changed=0`).
+qBittorrent gets its API key from a first configuration file (written only if
+there is none), then its preferences, categories and password over its API, and
+is added to Radarr and Sonarr as their download client.
 
 Secrets: `host_vars/media/media_stack.sops.yaml` holds
 `media_stack_radarr_api_key` and `media_stack_sonarr_api_key` (random, made once
-with `openssl rand -hex 16`; Compose passes them in as `*__AUTH__APIKEY`).
+with `openssl rand -hex 16`; Compose passes them in as `*__AUTH__APIKEY`), plus
+`media_stack_qbittorrent_api_key` (`qbt_` + 28 letters/digits, the only format
+qBittorrent accepts) and `media_stack_qbittorrent_password`.
 
-The role needs `media/movies` and `media/tv` on the disk. They are created by
+The role needs the folders under `media/` and `downloads/` on the disk. They are created by
 `media_disk` (the host's root is not root inside the LXC). On an already
 formatted disk, run `ansible-playbook media-disk.yml` once **without**
 `media_disk_wipe`: it only adds the folders and refuses to touch anything else.
