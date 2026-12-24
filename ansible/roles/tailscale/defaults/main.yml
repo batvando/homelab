@@ -20,10 +20,13 @@ tailscale_apt_key_fingerprint: 2596A99EAAB33821893C0A79458CA832957F5868 # gitlea
 # names) and would take over the container's resolv.conf.
 tailscale_accept_dns: false
 
-# Tailscale Serve: publish a local web app on the tailnet as
-# https://<node>.<tailnet>.ts.net (port 443, real certificate, tailnet only;
+# Tailscale Serve: publish local web apps on the tailnet as
+# https://<node>.<tailnet>.ts.net[:port] (real certificate, tailnet only;
 # NOT Funnel, nothing reaches the internet). Needs "HTTPS Certificates" enabled
 # once in the Tailscale admin console (DNS page); see docs/network.md.
 tailscale_serve_enabled: true
-tailscale_serve_https_port: 443
-tailscale_serve_target: http://127.0.0.1:8096 # Jellyfin (compose/media)
+tailscale_serve_targets:
+  - { https_port: 443, target: "http://127.0.0.1:8096" } # Jellyfin (compose/media)
+  # qBittorrent (compose/media). Same port on both sides on purpose: it answers
+  # 401 when the port in the browser's address is not its own.
+  - { https_port: 8080, target: "http://127.0.0.1:8080" }

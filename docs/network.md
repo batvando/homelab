@@ -14,6 +14,11 @@ has a proper HTTPS name**: Tailscale Serve publishes it on port 443 as
 `https://media.<tailnet>.ts.net` (real certificate, tailnet only, no port to
 type, not Funnel: nothing reaches the internet). Use that address in Infuse.
 
+**qBittorrent** is served the same way at `https://media.<tailnet>.ts.net:8080`, and
+only there: on the LAN its port is closed. The port must be the same on both
+sides (8080 → 8080), because qBittorrent answers `401` to a request whose port is
+not its own. All served apps are listed in `tailscale_serve_targets`.
+
 Needs Tailscale to be connected on the client. Without it the name does not
 resolve; at home the LAN address `http://<LXC LAN address>:8096` still works
 (Jellyfin listens on the LAN, nothing is forwarded from outside).
@@ -40,8 +45,8 @@ The container does not use MagicDNS itself (`--accept-dns=false`).
 5. Make sure **MagicDNS** is on for the tailnet (DNS page) and that the Tailscale
    app on the phone is signed in to the same tailnet.
 6. **Enable HTTPS certificates** (admin console → DNS → HTTPS Certificates →
-   Enable), then re-run the playbook: the role runs
-   `tailscale serve --bg --https=443 http://127.0.0.1:8096`. Without step 6 the
+   Enable), then re-run the playbook: the role runs `tailscale serve --bg` for each
+   entry of `tailscale_serve_targets`. Without step 6 the
    role stops with a message saying so. Privacy note: the name
    `media.<tailnet>.ts.net` ends up in public certificate-transparency logs;
    a randomly named tailnet reveals nothing about you (you can rename it).
@@ -55,6 +60,8 @@ remove the line from the sops file if you like; it is not needed again.
 tailscale status            # on the Mac: `media` is listed
 tailscale ping media        # expect "pong ... via <ip:port>" (direct), not "via DERP"
 curl -sI https://media.<tailnet>.ts.net/health   # HTTP/2 200 (from a tailnet device)
+curl -sI https://media.<tailnet>.ts.net:8080/    # HTTP/2 200 (qBittorrent)
+curl -sI http://<LXC LAN address>:8080/          # must be refused
 ```
 
 On the container: `pct exec 200 -- tailscale status`.

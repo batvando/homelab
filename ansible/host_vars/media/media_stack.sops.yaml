@@ -1,5 +1,7 @@
 media_stack_radarr_api_key: ENC[AES256_GCM,data:wGcXvRiExIh5hfIu/hXLDaOn+zv2gN/k5Ue9DPMTxj0=,iv:xoBvqpYypO+UkIzJ9s7uXYtorONjaRlhyILQSndxvrI=,tag:iEd3yUXz9dvatO26jsm6OA==,type:str]
 media_stack_sonarr_api_key: ENC[AES256_GCM,data:nfZRXmd8VTebBygZGP6d8QDiTK3hj5vlwpO3miIUyVk=,iv:EcJ9IDZikxUMpdzyBStcvpBvFC81uGeoVgTnS7uQymQ=,tag:NV6yo2VTmxILsKt8CrFhvw==,type:str]
+media_stack_qbittorrent_api_key: ENC[AES256_GCM,data:x5ASIWwe7L7SQcryCcDM1uvUFbVmnArijuUG33EhBqg=,iv:ll9Bspre8v03fFKN4JFJioGRLtieEn4oJ9wArcwcCcs=,tag:cV1z96fyhkbNI8zz3K8thg==,type:str]
+media_stack_qbittorrent_password: ENC[AES256_GCM,data:HdkH1eD7z8TVkND7ubmfIDPkVJywxMkYkeMylVKY2K0=,iv:ymZw2aC9hHMnD5677fh/hBtYFfGpPrpchSuGQcY2dUk=,tag:iG3Y7Lb8MYHCKLcRQHW6Bg==,type:str]
 sops:
     age:
         - enc: |
@@ -11,7 +13,7 @@ sops:
             jvGJdW0UGXql1p8gYpdJqI2Jb+ClHXklX6/m6Q1L0/nx7s/4rZZWsA==
             -----END AGE ENCRYPTED FILE-----
           recipient: age17q89cnkrvzg4vhc5nhaxf7r9652y9xvzm8tzzjnwy9q9054vfdesajxx7q
-    lastmodified: "2026-12-18T11:34:05Z"
-    mac: ENC[AES256_GCM,data:FdckY61N+2utKwJQ9yRcaG4iotAm3l35aS7f9Gt/6loIahGBF5T/vnfSDOs6YxsOXB6nf1h/wI/ZCcCamr+qDmeH7OlAO+dknu97F3UyfSfYUm1SIpCl6ZTrvKsXV8VwRNzhDH/KgAQiHuVAkSXj4JjdynGGqrfr9Xwow7oC7wE=,iv:lmVzL2hMzHmLeNwEYe347TbZoTUfc61uwOmdP56UPR0=,tag:Uw5wcRWYh2rSTfDjz5BGpA==,type:str]
+    lastmodified: "2026-12-24T10:02:36Z"
+    mac: ENC[AES256_GCM,data:yeIAv2hLvFXLw/NcsmI6fbgM7rO+p1CDOsb//LiNoVQ2ymulMx7o1atx1uwdEh7Q+VZBR0mlq5yLF/feiCPiqtYidCyBlxpDkbpK2AZJpgqfox+VD9eKRzey9cIFSQRXi8Pnq6E8UApV2jcDNx0pNzseyiCIXjQ5kVxpLtwFWMM=,iv:Ej5SCrIC2y/MOxqLKanF096qBoLAomDNrSL2KSJn97U=,tag:Is2ntup1wEiDTaaNcw2qEQ==,type:str]
     unencrypted_suffix: _unencrypted
     version: 3.13.3

@@ -1,7 +1,8 @@
 ---
 # media_gid comes from group_vars/all.yml; the API keys come from
 # host_vars/media/media_stack.sops.yaml (media_stack_radarr_api_key,
-# media_stack_sonarr_api_key).
+# media_stack_sonarr_api_key, media_stack_qbittorrent_api_key,
+# media_stack_qbittorrent_password).
 
 # Same account as roles/docker_host: UID 1100, primary group media (GID 2000).
 media_stack_user: mediasvc
@@ -15,10 +16,12 @@ media_stack_appdata_dir: /srv/appdata
 media_stack_jellyfin_port: 8096
 media_stack_radarr_port: 7878
 media_stack_sonarr_port: 8989
+media_stack_qbittorrent_port: 8080 # on 127.0.0.1 only
 
 # Library roots INSIDE the LXC (/data = host /mnt/media).
 media_stack_movies_root: /data/media/movies
 media_stack_tv_root: /data/media/tv
+media_stack_downloads_root: /data/downloads
 
 # Settings applied through each app's API. Keys are the app's own JSON field
 # names; only these keys are compared and changed, everything else is kept.
@@ -32,6 +35,9 @@ media_stack_radarr_config:
     movieFolderFormat: "{Movie CleanTitle} ({Release Year}) [tmdbid-{TmdbId}]"
   mediamanagement:
     deleteEmptyFolders: true
+    copyUsingHardlinks: true # while a torrent still seeds; otherwise a move
+    importExtraFiles: true # bring subtitles along
+    extraFileExtensions: srt
 
 media_stack_sonarr_config:
   naming:
@@ -44,3 +50,50 @@ media_stack_sonarr_config:
     animeEpisodeFormat: "{Series TitleYear} - S{season:00}E{episode:00} - {Episode CleanTitle}"
   mediamanagement:
     deleteEmptyFolders: true
+    copyUsingHardlinks: true # while a torrent still seeds; otherwise a move
+    importExtraFiles: true # bring subtitles along
+    extraFileExtensions: srt
+
+# --- qBittorrent -----------------------------------------------------------
+# How long to seed after a download completes. The torrent stops at the FIRST
+# limit it reaches; Radarr/Sonarr then remove it, but only after a successful
+# import. -1 = no limit.
+#   no seeding (now)          ratio 0,   minutes -1   file is MOVED to media/
+#   seed, then clean up       ratio 1.0, minutes 10080 (7 days)   HARDLINKED
+#   seed forever              ratio -1,  minutes -1               HARDLINKED
+media_stack_qbittorrent_seed_ratio: 0
+media_stack_qbittorrent_seed_minutes: -1
+
+# Bytes per second. Unlimited upload adds ~400 ms latency to the home line.
+media_stack_qbittorrent_upload_limit: 5242880 # 5 MiB/s
+
+media_stack_qbittorrent_username: admin
+
+# The category decides the folder, and which app picks the download up.
+media_stack_qbittorrent_categories:
+  radarr: "{{ media_stack_downloads_root }}/movies"
+  tv-sonarr: "{{ media_stack_downloads_root }}/tv"
+
+# Keys are qBittorrent's own preference names (GET /api/v2/app/preferences);
+# only these are compared and changed.
+media_stack_qbittorrent_preferences:
+  web_ui_username: "{{ media_stack_qbittorrent_username }}"
+  bypass_local_auth: false
+  bypass_auth_subnet_whitelist_enabled: false
+  # Never ask the router to open a port.
+  upnp: false
+  web_ui_upnp: false
+  listen_port: 6881 # fixed instead of random; not published by compose
+  save_path: "{{ media_stack_downloads_root }}"
+  temp_path_enabled: true
+  temp_path: "{{ media_stack_downloads_root }}/incomplete"
+  auto_tmm_enabled: true # the category's folder is used, also when it is set later
+  torrent_changed_tmm_enabled: true
+  up_limit: "{{ media_stack_qbittorrent_upload_limit | int }}"
+  max_ratio_enabled: "{{ media_stack_qbittorrent_seed_ratio | float >= 0 }}"
+  max_ratio: "{{ media_stack_qbittorrent_seed_ratio | float }}"
+  max_seeding_time_enabled: "{{ media_stack_qbittorrent_seed_minutes | int >= 0 }}"
+  max_seeding_time: "{{ media_stack_qbittorrent_seed_minutes | int }}"
+  share_limits_mode: MatchAny
+  # 0 = stop. qBittorrent itself never deletes; Radarr/Sonarr do, after import.
+  max_ratio_act: 0

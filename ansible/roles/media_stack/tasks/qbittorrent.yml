@@ -1,0 +1,95 @@
+---
+# qBittorrent over its Web API, signed in with the API key. Same pattern as
+# servarr.yml: read, compare, write only what differs.
+- name: Read the preferences of qBittorrent
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ media_stack_qbittorrent_port }}/api/v2/app/preferences"
+    headers:
+      Authorization: "Bearer {{ media_stack_qbittorrent_api_key }}"
+    return_content: true
+    status_code: [200, 401, 403]
+  register: media_stack_qbittorrent_current
+  changed_when: false
+  no_log: true
+
+- name: QBittorrent accepts the API key
+  ansible.builtin.assert:
+    that: media_stack_qbittorrent_current.status == 200
+    fail_msg: >-
+      qBittorrent rejected the API key. The key in sops is only written on the
+      first start; see "Rotate the qBittorrent API key" in docs/media-stack.md.
+    quiet: true
+
+- name: Write the preferences that differ
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ media_stack_qbittorrent_port }}/api/v2/app/setPreferences"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ media_stack_qbittorrent_api_key }}"
+    body_format: form-urlencoded
+    body:
+      json: "{{ media_stack_qbittorrent_preferences | to_json }}"
+    status_code: [200, 204]
+  changed_when: true
+  no_log: true
+  when: >-
+    (media_stack_qbittorrent_current.json | combine(media_stack_qbittorrent_preferences))
+    != media_stack_qbittorrent_current.json
+
+- name: Read the categories
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ media_stack_qbittorrent_port }}/api/v2/torrents/categories"
+    headers:
+      Authorization: "Bearer {{ media_stack_qbittorrent_api_key }}"
+    return_content: true
+  register: media_stack_qbittorrent_current_categories
+  changed_when: false
+  no_log: true
+
+- name: Create or correct the categories
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ media_stack_qbittorrent_port }}/api/v2/torrents/\
+      {{ 'editCategory' if item.key in media_stack_qbittorrent_current_categories.json else 'createCategory' }}"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ media_stack_qbittorrent_api_key }}"
+    body_format: form-urlencoded
+    body:
+      category: "{{ item.key }}"
+      savePath: "{{ item.value }}"
+    status_code: [200, 204]
+  changed_when: true
+  no_log: true
+  when: (media_stack_qbittorrent_current_categories.json[item.key] | default({})).savePath | default('') != item.value
+  loop: "{{ media_stack_qbittorrent_categories | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+# The stored password is a hash and cannot be compared, so try to sign in.
+# One failed attempt is harmless (qBittorrent bans an address after five).
+- name: Does the password from sops work?
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ media_stack_qbittorrent_port }}/api/v2/auth/login"
+    method: POST
+    body_format: form-urlencoded
+    body:
+      username: "{{ media_stack_qbittorrent_username }}"
+      password: "{{ media_stack_qbittorrent_password }}"
+    status_code: [200, 204, 401]
+  register: media_stack_qbittorrent_login
+  changed_when: false
+  no_log: true
+
+- name: Set the password
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ media_stack_qbittorrent_port }}/api/v2/app/setPreferences"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ media_stack_qbittorrent_api_key }}"
+    body_format: form-urlencoded
+    body:
+      json: "{{ {'web_ui_password': media_stack_qbittorrent_password} | to_json }}"
+    status_code: [200, 204]
+  changed_when: true
+  no_log: true
+  when: media_stack_qbittorrent_login.status == 401
